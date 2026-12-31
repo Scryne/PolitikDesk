@@ -14,6 +14,8 @@ from zoneinfo import ZoneInfo
 
 from politikdesk.config import get_settings
 
+ISTANBUL: Final = ZoneInfo("Europe/Istanbul")
+
 MONTHS_SHORT: Final[tuple[str, ...]] = (
     "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara",
 )  # fmt: skip

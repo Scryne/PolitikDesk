@@ -54,7 +54,18 @@ _DATE_PATTERNS = (
     "%a, %d %b %Y %H:%M:%S GMT",
     "%Y-%m-%dT%H:%M:%S%z",
     "%Y-%m-%dT%H:%M:%SZ",
+    "%B %d, %Y",  # oEmbed: "July 30, 2026"
 )
+
+# X kimliğinin üst bitleri gönderinin yazıldığı andır (milisaniye).
+_X_EPOCH_MS = 1288834974657
+
+
+def _status_time(tweet_id: str) -> datetime | None:
+    """Gönderi kimliğinden yayın anı; kısa (eski ya da sahte) kimlikte `None`."""
+    if not tweet_id.isdigit() or len(tweet_id) < 15:
+        return None
+    return datetime.fromtimestamp(((int(tweet_id) >> 22) + _X_EPOCH_MS) / 1000, tz=UTC)
 
 
 def _parse_pubdate(text: str | None) -> datetime | None:
@@ -210,6 +221,8 @@ class TwitterAdapter:
             read_timeout=BRIDGE_READ_TIMEOUT,
             enable_jitter=True,
         )
+        # oEmbed genel internettedir: köprünün aksine robots ve SSRF kuralları geçerlidir.
+        self.oembed_http = http or HttpClient(max_retries=2)
         self.max_consecutive_failures = max_consecutive_failures
         self._consecutive_failures = 0
         self._is_degraded = False
@@ -295,10 +308,6 @@ class TwitterAdapter:
                         else f"https://x.com/{self.handle}"
                     )
                 )
-                pub_date = _parse_pubdate(
-                    pubdate_elem.text if pubdate_elem is not None else None
-                ) or datetime.now(UTC)
-
                 # Tweet linkinden yazar handle'ını ayıkla
                 author_match = re.search(
                     r"https?://(?:x\.com|twitter\.com)/([A-Za-z0-9_]+)/status/\d+", link
@@ -307,11 +316,16 @@ class TwitterAdapter:
 
                 # Tweet ID'sini URL'den çıkar
                 tweet_id_match = re.search(r"/status/(\d+)", link)
-                tweet_id = (
-                    tweet_id_match.group(1)
-                    if tweet_id_match
-                    else str(int(pub_date.timestamp()))
-                )
+                if tweet_id_match is None:
+                    self._failures.append(f"Gönderi adresi olmayan öğe atlandı: {link}")
+                    continue
+                tweet_id = tweet_id_match.group(1)
+                pub_date = _parse_pubdate(
+                    pubdate_elem.text if pubdate_elem is not None else None
+                ) or _status_time(tweet_id)
+                if pub_date is None:
+                    self._failures.append(f"Tarihi okunamayan gönderi atlandı: {link}")
+                    continue
 
                 # Alıntı tweet URL'si var mı?
                 quote_match = re.search(
@@ -348,7 +362,7 @@ class TwitterAdapter:
         handle_url = quote(f"https://x.com/{self.handle}")
         oembed_url = f"https://publish.twitter.com/oembed?url={handle_url}&omit_script=true"
         try:
-            resp = self.http.get(oembed_url, source_slug=self.slug)
+            resp = self.oembed_http.get(oembed_url, source_slug=self.slug)
             if resp.status_code != 200:
                 self._failures.append(f"oEmbed HTTP {resp.status_code} döndü: {oembed_url}")
                 return []
@@ -394,7 +408,10 @@ class TwitterAdapter:
                 tweet_id = m.group("id")
                 url = m.group("url")
                 date_str = m.group("date").strip()
-                pub_date = _parse_pubdate(date_str) or datetime.now(UTC)
+                pub_date = _status_time(tweet_id) or _parse_pubdate(date_str)
+                if pub_date is None:
+                    self._failures.append(f"Tarihi okunamayan gönderi atlandı: {url}")
+                    continue
 
                 quote_match = re.search(
                     r"https?://(?:x\.com|twitter\.com)/[A-Za-z0-9_]+/status/(\d+)", clean_text
@@ -414,32 +431,10 @@ class TwitterAdapter:
                     )
                 )
 
-            if not tweets and ("twitter-tweet" in html or data.get("author_name")):
-                clean_text = re.sub(r"<[^>]+>", " ", html).strip()
-                clean_text = " ".join(clean_text.split())
-                if clean_text:
-                    url_match = re.search(
-                        r"https?://(?:twitter\.com|x\.com)/[A-Za-z0-9_]+/status/(\d+)", html
-                    )
-                    tweet_id = (
-                        url_match.group(1)
-                        if url_match
-                        else str(int(datetime.now(UTC).timestamp()))
-                    )
-                    tweet_url = (
-                        url_match.group(0)
-                        if url_match
-                        else f"https://x.com/{self.handle}/status/{tweet_id}"
-                    )
-                    tweets.append(
-                        TweetItem(
-                            tweet_id=tweet_id,
-                            author_handle=self.handle,
-                            text=clean_text,
-                            published_at=datetime.now(UTC),
-                            url=tweet_url,
-                        )
-                    )
+            if not tweets:
+                # Profil adresinin oEmbed yanıtı çoğu zaman yalnız "… gönderileri" bağlantısıdır.
+                # Gönderi kimliği taşımayan yanıttan kayıt ÜRETİLMEZ.
+                self._failures.append(f"oEmbed yanıtında gönderi yok: {oembed_url}")
 
             return tweets
         except Exception as exc:  # noqa: BLE001

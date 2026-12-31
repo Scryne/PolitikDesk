@@ -11,6 +11,7 @@ kararlı; ek bir bağımlılık, ayrıştırma hatalarını bizim kontrolümüzd
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin
@@ -20,13 +21,15 @@ from politikdesk.ingestion.adapters.base import FailureRecorder, registry
 from politikdesk.ingestion.http import HttpClient
 from politikdesk.ingestion.models import RawItem
 from politikdesk.observability import get_logger
-from politikdesk.turkce import fold_tr
+from politikdesk.turkce import ISTANBUL, MONTHS_SHORT, fold_tr
 
 log = get_logger(__name__)
 
 ATOM_NS = "{http://www.w3.org/2005/Atom}"
 
 # Bazı kaynaklar tarih alanını farklı isimlendirir.
+_TURKISH_DATE = re.compile(r"(\d{1,2}) (\w{3,8}) (\d{4}) (\d{1,2}:\d{2}(?::\d{2})?)")
+
 _DATE_TAGS = (
     "pubDate",
     "published",
@@ -175,6 +178,22 @@ def parse_feed_date(raw: str) -> datetime | None:
     except (TypeError, ValueError):
         pass
 
+    # TCMB "17 Ara 2026 14:00:00" yazar: ay Türkçe, dilim yok, saat Türkiye saatidir
+    # (PPK kararı 14.00'te). İngilizce ayrıştırıcı bunu tanımadığı için kararın yayın
+    # saati hep "bilinmiyor" kalıyordu.
+    if match := _TURKISH_DATE.fullmatch(raw):
+        day, month, year, clock = match.groups()
+        folded = [fold_tr(m) for m in MONTHS_SHORT]
+        if fold_tr(month)[:3] in folded:
+            hour, minute, second = (int(p) for p in f"{clock}:0".split(":")[:3])
+            try:
+                return datetime(
+                    int(year), folded.index(fold_tr(month)[:3]) + 1, int(day),
+                    hour, minute, second, tzinfo=ISTANBUL,
+                ).astimezone(UTC)  # fmt: skip
+            except ValueError:
+                return None
+
     candidate = raw.replace("Z", "+00:00")
     try:
         return _to_utc(datetime.fromisoformat(candidate))
@@ -184,7 +203,8 @@ def parse_feed_date(raw: str) -> datetime | None:
 
 def _to_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
-        # Saat dilimi yoksa UTC varsayılır; Spec §9.3 tüm tarihler UTC.
+        # Saat dilimi yoksa UTC varsayılır (Spec §9.3). Kayıtlı akışlarda bu biçimi
+        # yalnız Investing kullanıyor ve saatleri UTC (ölçüm: 2026-12-31).
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
 

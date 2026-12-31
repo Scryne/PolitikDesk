@@ -165,21 +165,47 @@ def load_all_configs(config_dir: Path | None = None) -> list[SourceConfig]:
     return all_configs
 
 
+# Gevşekten kısıtlıya (migration 0001, `sources.tos_status`).
+_TOS_ORDER = ("allowed", "restricted", "pending_review", "forbidden")
+
+
+def _closed_by_sync(cur: Any, slug: str) -> bool:
+    """Kaynağı en son kapatan eşitleme miydi, yoksa yönetim ekranı mı?"""
+    cur.execute(
+        """
+        SELECT action FROM audit_log
+        WHERE (action = 'source_updated' AND target = %s AND payload ? 'is_active')
+           OR (action = 'sources_synced' AND payload->'deactivated_slugs' ? %s)
+        ORDER BY id DESC LIMIT 1
+        """,
+        (f"sources/{slug}", slug),
+    )
+    row = cur.fetchone()
+    return row is not None and row["action"] == "sources_synced"
+
+
 def sync_to_database(configs: list[SourceConfig] | None = None) -> dict[str, int]:
     """Yapılandırmayı `sources` tablosuna yazar.
 
-    `tos_status` ve `is_active` **veritabanında değiştirilmişse korunur** —
-    admin ekranındaki (F1-17) kararlar bir dosya senkronizasyonuyla
-    geri alınmamalıdır.
+    Yönetim ekranındaki (F1-17) kararlar bir dosya senkronizasyonuyla geri
+    alınmaz. İki istisna vardır, ikisi de yönetim kararına dokunmaz:
+
+      * Dosyadaki `tos_status` veritabanındakinden DAHA KISITLIYSA uygulanır. Şartlar
+        sıkılaştığında alıntı saklamaya devam etmek kabul edilemez; gevşeme ise
+        yalnız yönetim ekranından yapılır ve burada günlüğe düşer.
+      * Dosyadan çıktığı için BU İŞLEVİN pasife aldığı kaynak dosyaya geri dönünce
+        yeniden açılır (son kapatma kaydına bakılır).
     """
     from politikdesk.db import connection
 
     configs = configs if configs is not None else load_all_configs()
     inserted = updated = 0
+    reactivated: list[str] = []
+    tightened: list[str] = []
 
     with connection() as conn, conn.cursor() as cur:
         for cfg in configs:
-            cur.execute("SELECT id FROM sources WHERE slug = %s", (cfg.slug,))
+            cur.execute("SELECT tos_status, is_active FROM sources WHERE slug = %s", (cfg.slug,))
             existing = cur.fetchone()
 
             if existing is None:
@@ -211,7 +237,20 @@ def sync_to_database(configs: list[SourceConfig] | None = None) -> dict[str, int
                 )
                 inserted += 1
             else:
-                # tos_status ve is_active bilinçli olarak GÜNCELLENMEZ.
+                current = str(existing["tos_status"])
+                if _TOS_ORDER.index(cfg.tos_status) > _TOS_ORDER.index(current):
+                    cur.execute(
+                        "UPDATE sources SET tos_status = %s WHERE slug = %s",
+                        (cfg.tos_status, cfg.slug),
+                    )
+                    tightened.append(cfg.slug)
+                elif cfg.tos_status != current:
+                    log.info(
+                        "source_tos_differs", source=cfg.slug, db=current, config=cfg.tos_status
+                    )
+                if not existing["is_active"] and _closed_by_sync(cur, cfg.slug):
+                    cur.execute("UPDATE sources SET is_active = TRUE WHERE slug = %s", (cfg.slug,))
+                    reactivated.append(cfg.slug)
                 cur.execute(
                     """
                     UPDATE sources SET
@@ -243,16 +282,17 @@ def sync_to_database(configs: list[SourceConfig] | None = None) -> dict[str, int
         # YAML dosyalarında yer almayan fakat DB'de aktif kalan artık kaynakları
         # pasife alarak boru hattını kirletmesini önle.
         valid_slugs = [c.slug for c in configs]
-        deactivated = 0
+        deactivated: list[str] = []
         if valid_slugs:
             cur.execute(
                 """
                 UPDATE sources SET is_active = FALSE
                 WHERE is_active = TRUE AND slug != ALL(%s)
+                RETURNING slug
                 """,
                 (valid_slugs,),
             )
-            deactivated = cur.rowcount or 0
+            deactivated = [r["slug"] for r in cur.fetchall()]
 
         # F4-16: kaynak listesinin değişmesi denetlenmesi gereken bir
         # olaydır — hangi kaynaktan neyi topladığımız ürünün en temel
@@ -266,12 +306,22 @@ def sync_to_database(configs: list[SourceConfig] | None = None) -> dict[str, int
             payload={
                 "inserted": inserted,
                 "updated": updated,
-                "deactivated": deactivated,
+                "deactivated": len(deactivated),
+                "deactivated_slugs": deactivated,
+                "reactivated_slugs": reactivated,
+                "tos_tightened_slugs": tightened,
                 "slugs": valid_slugs,
             },
             cursor=cur,
         )
         conn.commit()
 
-    log.info("sources_synced", inserted=inserted, updated=updated, deactivated=deactivated)
-    return {"inserted": inserted, "updated": updated, "deactivated": deactivated}
+    result = {
+        "inserted": inserted,
+        "updated": updated,
+        "deactivated": len(deactivated),
+        "reactivated": len(reactivated),
+        "tos_tightened": len(tightened),
+    }
+    log.info("sources_synced", **result)
+    return result

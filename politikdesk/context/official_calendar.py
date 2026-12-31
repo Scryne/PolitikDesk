@@ -271,9 +271,9 @@ class OfficialCalendarFetcher:
 
     def __post_init__(self) -> None:
         if self.http is None:
-            # 1,3 MB'lık tek bir yanıt; robots denetimi kapalı çünkü bu
-            # bir tarama değil, kurumun kendi veri ucuna yapılan çağrı.
-            self.http = HttpClient(respect_robots=False, timeout=90.0, max_retries=3)
+            # 1,3 MB'lık tek bir yanıt. Uç robots.txt yayımlamıyor (404, 2026-12-31);
+            # kural eklerse uyulur.
+            self.http = HttpClient(timeout=90.0, max_retries=3)
             self._owns_http = True
 
     def fetch_year(self, year: int) -> list[CalendarEntry]:

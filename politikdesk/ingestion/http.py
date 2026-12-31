@@ -39,10 +39,6 @@ USER_AGENT = (
     "PolitikDeskBot/0.1 (+kisisel arastirma araci; "
     "kaynak gostererek alinti yapar; iletisim: repo sahibi)"
 )
-BROWSER_USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36"
-)
 
 DEFAULT_TIMEOUT = 20.0
 DEFAULT_CONNECT_TIMEOUT = 10.0

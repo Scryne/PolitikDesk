@@ -81,7 +81,8 @@ def test_tbmm_provenance_and_metadata() -> None:
 
     proposal_item = next(i for i in items if "Vergi" in i.title)
     assert proposal_item.source_slug == "tbmm"
-    assert proposal_item.published_at is not None
+    # Sayfa yayın tarihi vermiyor; çekim anı tarih diye yazılmaz.
+    assert proposal_item.published_at is None
     assert proposal_item.extra["category"] == "kanun_teklifi"
     assert proposal_item.extra["vertical"] == "legislation"
 

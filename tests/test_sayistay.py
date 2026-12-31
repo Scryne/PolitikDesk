@@ -71,7 +71,8 @@ def test_sayistay_provenance_and_metadata() -> None:
 
     report_item = next(i for i in items if "Denetim" in i.title)
     assert report_item.source_slug == "sayistay"
-    assert report_item.published_at is not None
+    # Sayfa yayın tarihi vermiyor; çekim anı tarih diye yazılmaz.
+    assert report_item.published_at is None
     assert report_item.extra["category"] == "denetim_ve_yolsuzluk"
     assert report_item.extra["vertical"] == "legislation"
 

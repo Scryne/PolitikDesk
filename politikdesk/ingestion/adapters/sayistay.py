@@ -9,11 +9,11 @@
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
 from html import unescape
 
 from politikdesk.ingestion.adapters.base import FailureRecorder, registry
-from politikdesk.ingestion.http import BROWSER_USER_AGENT, HttpClient
+from politikdesk.ingestion.adapters.links import item_url
+from politikdesk.ingestion.http import HttpClient
 from politikdesk.ingestion.models import RawItem
 from politikdesk.observability import get_logger
 from politikdesk.turkce import fold_tr
@@ -46,8 +46,6 @@ class SayistayAdapter(FailureRecorder):
         self.slug = slug
         self.base_url = base_url.rstrip("/")
         self.http = http or HttpClient(
-            respect_robots=False,
-            user_agent=BROWSER_USER_AGENT,
             timeout=20.0,
             connect_timeout=5.0,
             read_timeout=15.0,
@@ -78,7 +76,6 @@ class SayistayAdapter(FailureRecorder):
 
     def _parse(self, html: str, base_page_url: str) -> list[RawItem]:
         out: list[RawItem] = []
-        now = datetime.now(UTC)
 
         # 1. Standart linkler
         for match in _ANCHOR.finditer(html):
@@ -97,13 +94,15 @@ class SayistayAdapter(FailureRecorder):
                 "duyuru",
             )
             if any(k in fold_tr(title) for k in keywords):
-                url = href if href.startswith("http") else f"{self.base_url}/{href.lstrip('/')}"
+                url = item_url(href, title, base_page_url)
+                if url is None:
+                    continue
                 out.append(
                     RawItem(
                         source_slug=self.slug,
                         url=url,
                         title=f"Sayıştay: {title}",
-                        published_at=now,
+                        published_at=None,  # sayfa tarih vermiyor; uydurulmaz
                         summary=f"Sayıştay Başkanlığı Denetim ve Duyuru: {title}",
                         guid=url,
                         extra={"category": "denetim_ve_yolsuzluk", "vertical": "legislation"},
@@ -124,7 +123,7 @@ class SayistayAdapter(FailureRecorder):
                     source_slug=self.slug,
                     url=url,
                     title=f"Sayıştay Duyurusu: {slug_part.capitalize()}",
-                    published_at=now,
+                    published_at=None,  # sayfa tarih vermiyor; uydurulmaz
                     summary=f"Sayıştay Başkanlığı Resmi Duyurusu: {slug_part}",
                     guid=url,
                     extra={"category": "denetim_ve_yolsuzluk", "vertical": "legislation"},
@@ -223,8 +222,6 @@ class CumhurbaskanligiAdapter(FailureRecorder):
         self.slug = slug
         self.base_url = base_url.rstrip("/")
         self.http = http or HttpClient(
-            respect_robots=False,
-            user_agent=BROWSER_USER_AGENT,
             timeout=15.0,
             connect_timeout=5.0,
             read_timeout=10.0,
@@ -236,21 +233,17 @@ class CumhurbaskanligiAdapter(FailureRecorder):
         url = f"{self.base_url}/basin-aciklamalari"
         try:
             resp = self.http.get(url, source_slug=self.slug)
-            now = datetime.now(UTC)
             for match in _ANCHOR.finditer(resp.text):
                 href, label = match.group(1), match.group(2)
                 title = clean_text(label)
-                if title and len(title) > 20:
-                    full_url = (
-                        href if href.startswith("http") else f"{self.base_url}/{href.lstrip('/')}"
-                    )
+                if (full_url := item_url(href, title, url)) is not None:
                     category, vertical = classify_tccb_item(title, href)
                     items.append(
                         RawItem(
                             source_slug=self.slug,
                             url=full_url,
                             title=f"Cumhurbaşkanlığı: {title}",
-                            published_at=now,
+                            published_at=None,  # sayfa tarih vermiyor; uydurulmaz
                             summary=f"Cumhurbaşkanlığı Açıklaması: {title}",
                             guid=full_url,
                             extra={"category": category, "vertical": vertical},

@@ -417,8 +417,8 @@ def test_sync_to_database_deactivates_obsolete_sources(monkeypatch) -> None:  # 
     from politikdesk.ingestion.sources import SourceConfig, sync_to_database
 
     mock_cur = MagicMock()
-    mock_cur.fetchone.return_value = (1,)  # Existing record
-    mock_cur.rowcount = 2  # 2 obsolete sources deactivated
+    mock_cur.fetchone.return_value = {"tos_status": "allowed", "is_active": True}
+    mock_cur.fetchall.return_value = [{"slug": "eski-1"}, {"slug": "eski-2"}]
     mock_conn = MagicMock()
     mock_conn.cursor.return_value.__enter__.return_value = mock_cur
 

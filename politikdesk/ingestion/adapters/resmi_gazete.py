@@ -27,14 +27,14 @@ doldurur ve embedding maliyetini boşa harcar — `sources.yml` bunu
 from __future__ import annotations
 
 import re
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from html import unescape
 
 from politikdesk.ingestion.adapters.base import FailureRecorder, registry
-from politikdesk.ingestion.http import BROWSER_USER_AGENT, HttpClient
+from politikdesk.ingestion.http import HttpClient
 from politikdesk.ingestion.models import RawItem
 from politikdesk.observability import get_logger
-from politikdesk.turkce import fold_tr
+from politikdesk.turkce import ISTANBUL, fold_tr
 
 log = get_logger(__name__)
 
@@ -73,12 +73,9 @@ class ResmiGazeteAdapter(FailureRecorder):
         super().__init__()
         self.slug = slug
         self.base_url = base_url.rstrip("/")
-        # Fihrist sayfası için gov.tr WAF bot engeline takılmamak adına
-        # tarayıcı UA ve robots bypass kullanılır; istekler normalde ~100-300 ms'de döner.
+        # Kendi kimliğimizle ve robots kurallarına uyarak çekilir; tarayıcı taklidi yok.
         # Sunucu takılmalarında worker'ı kilitlememek için dengeli timeout ve jitter kullanılır.
         self.http = http or HttpClient(
-            respect_robots=False,
-            user_agent=BROWSER_USER_AGENT,
             timeout=25.0,
             connect_timeout=8.0,
             read_timeout=18.0,
@@ -97,7 +94,7 @@ class ResmiGazeteAdapter(FailureRecorder):
         seen: set[str] = set()
 
         for offset in range(self.days_back + 1):
-            day = date.today() - timedelta(days=offset)
+            day = datetime.now(ISTANBUL).date() - timedelta(days=offset)
             url = f"{self.base_url}/fihrist?tarih={day.isoformat()}"
             try:
                 response = self.http.get(url, source_slug=self.slug)
@@ -150,7 +147,7 @@ class ResmiGazeteAdapter(FailureRecorder):
         """
         out: list[RawItem] = []
         ham = 0
-        published = datetime(day.year, day.month, day.day, tzinfo=UTC)
+        published = datetime(day.year, day.month, day.day, tzinfo=ISTANBUL)
 
         for match in _ANCHOR.finditer(html):
             href, label = match.group(1), match.group(2)

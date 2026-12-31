@@ -33,7 +33,6 @@ listesinden okunmuştur (13 Ağu 2026):
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from xml.etree import ElementTree
 
 from politikdesk.ingestion.adapters.base import FailureRecorder, registry
@@ -406,11 +405,10 @@ class TuikSdmxAdapter(FailureRecorder):
             # aynı yayım iki kez öğe üretmez (tekilleştirme buna bakar).
             url=f"{self._data_url(indicator)}&_metric={indicator.metric}&_period={period}",
             title=title,
-            # Referans dönemi DEĞİL, "bizim için yayımlandığı an". TÜİK bu
-            # uçta yayım tarihini vermiyor; dönemi published_at yapmak veriyi
-            # haftalarca eski gösterip akışın dibine gömerdi. Referans dönem
-            # başlıkta ve `extra`da açıkça duruyor, yani hiçbir şey gizlenmiyor.
-            published_at=datetime.now(UTC),
+            # Uç yayım anını vermiyor; "şimdi" yazmak uydurma tarih olurdu. Boş kalır,
+            # sıralama ve kümeleme ilk görülme anını kullanır. Dönem başlıkta ve
+            # `extra`da duruyor.
+            published_at=None,
             summary=(
                 f"TÜİK, {format_period(period)} dönemi için "
                 f"{tr_lower(indicator.label)} değerini %{pretty_value} olarak açıkladı "

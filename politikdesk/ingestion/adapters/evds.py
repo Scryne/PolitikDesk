@@ -543,11 +543,10 @@ class EvdsAdapter(FailureRecorder):
             # (tekilleştirme buna bakar), yeni dönem ayrı öğedir.
             url=f"{url}&_metric={spec.metric}&_series={spec.code}&_period={period}",
             title=baslik,
-            # Referans dönemi DEĞİL, "bizim için yayımlandığı an" — EVDS bu
-            # uçta yayım anını vermiyor. `tuik_sdmx.py` ile aynı gerekçe:
-            # dönemi published_at yapmak veriyi haftalarca eski gösterip
-            # akışın dibine gömerdi. Dönem başlıkta ve `extra`da duruyor.
-            published_at=datetime.now(UTC),
+            # Uç yayım anını vermiyor; "şimdi" yazmak uydurma tarih olurdu. Boş kalır,
+            # sıralama ve kümeleme ilk görülme anını kullanır. Dönem başlıkta ve
+            # `extra`da duruyor.
+            published_at=None,
             summary=ozet,
             guid=f"evds:{spec.code}:{period}",
             extra={
