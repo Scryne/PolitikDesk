@@ -43,7 +43,14 @@ load_env_file()
 # taşıyabilir; taklidi unutulmuş tek bir test gerçek mesaj gönderirdi. Bayraklar
 # da varsayılana döner: kabukta `PD_AUTO_DRAFT_ENABLED=false` açık kalan
 # geliştiricide varsayılanı sınayan testler düşüyordu.
-for _dis_kanal in ("PD_TELEGRAM_BOT_TOKEN", "PD_TELEGRAM_CHAT_ID", "PD_SMTP_HOST"):
+for _dis_kanal in (
+    "PD_TELEGRAM_BOT_TOKEN",
+    "PD_TELEGRAM_CHAT_ID",
+    "PD_SMTP_HOST",
+    # Kullanıcı ve parola da: sahte sunucuya gerçek kimlikle giriş denenmesin.
+    "PD_SMTP_USER",
+    "PD_SMTP_PASSWORD",
+):
     os.environ[_dis_kanal] = ""
 for _bayrak in (
     "PD_TWITTER_INGESTION_ENABLED",
