@@ -135,6 +135,12 @@ def _effective_time_window_hours(
 
     Aylık bültenler ve medya yorumu 72 saate sığmayabilir. İki taraf da ortak
     makro varlık taşıyorsa zaman penceresi 14 güne (336 saat) esnetilir.
+
+    ⚠ Üretimdeki fiili üst sınır 96 saattir: aday sorgusu
+    (`repository.candidate_events`) yalnızca son 96 saatte güncellenen
+    olayları getirir. Sorgu bilerek genişletilmedi; 14 günlük pencere
+    ölçülmeden açılırsa haftalık bültenler ve ardışık faiz kararları tek
+    olayda birleşebilir (bkz. docs/denetim-2026-12-30.md, bulgu 29).
     """
     if article.key_entities.intersection(MACRO_ENTITIES) and cand.key_entities.intersection(
         MACRO_ENTITIES

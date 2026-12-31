@@ -52,6 +52,7 @@ ACTIONS: dict[str, str] = {
     "editorial_profile_updated": "Editoryal Kimlik Kartı güncellendi",
     "draft_generated": "Taslak üretildi (LLM çağrısı yapıldı)",
     "draft_action": "Taslak üzerinde kullanıcı eylemi (kabul/düzenle/reddet)",
+    "draft_archived": "Kabul edilen metnin kanıt kütüğü arşivlendi",
     # --- saklama ve operasyon ---
     "purge_lead_paragraph": "Süresi dolmuş lead_paragraph alanları silindi",
     "llm_budget_alert": "LLM bütçe eşiği aşıldı veya tavana ulaşıldı",

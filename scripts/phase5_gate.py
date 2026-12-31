@@ -396,7 +396,7 @@ def check_grounding_rate(cur: Any, since: datetime | None = None) -> GateResult:
                     WHERE user_action IN ('accepted', 'edited', 'published')
                 ) as accepted_drafts,
                 count(*) FILTER (
-                    WHERE user_action IN ('accepted', 'edited', 'published') AND is_grounded = false
+                    WHERE user_action IN ('accepted', 'edited', 'published') AND NOT COALESCE(final_is_grounded, is_grounded)
                 ) as ungrounded_drafts
             FROM drafts
             WHERE created_at >= %s;
@@ -411,7 +411,7 @@ def check_grounding_rate(cur: Any, since: datetime | None = None) -> GateResult:
                     WHERE user_action IN ('accepted', 'edited', 'published')
                 ) as accepted_drafts,
                 count(*) FILTER (
-                    WHERE user_action IN ('accepted', 'edited', 'published') AND is_grounded = false
+                    WHERE user_action IN ('accepted', 'edited', 'published') AND NOT COALESCE(final_is_grounded, is_grounded)
                 ) as ungrounded_drafts
             FROM drafts;
         """)

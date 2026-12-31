@@ -138,7 +138,8 @@ def _sentence(
         )
     if rule == "R2":
         return (
-            f"Birincil kaynak var ve {count} bağımsız teyit bulundu; çelişen "
+            f"Birincil kaynak var ve {reason.get('corroborating_count', count)} "
+            "bağımsız teyit bulundu; çelişen "
             "kanıt yok. Bağımsızlık, aynı yayın grubunun ve ajans kopyalarının "
             "tek sayılmasıyla hesaplanır (Spec §8.2)."
         )
@@ -155,6 +156,11 @@ def _sentence(
             return (
                 f"{count} bağımsız kaynak var ama iddianın bazı unsurları yalnızca "
                 "tek kaynakta doğrulandı."
+            )
+        if primary:
+            return (
+                f"Birincil kaynak dahil {count} bağımsız kaynak var; güçlü teyit için "
+                "gereken bağımsız kaynak sayısına henüz ulaşılmadı."
             )
         return f"{count} bağımsız kaynak var ama birincil kaynak yok. Teyit gerçek, kayıt değil."
     if rule == "R5":

@@ -35,7 +35,7 @@ from politikdesk.evidence.independence import (
     independent_count,
 )
 
-ENGINE_VERSION = "evidence-engine@1.0.0"
+ENGINE_VERSION = "evidence-engine@1.1.0"
 
 EvidenceStatus = Literal[
     "strongly_corroborated",  # 🟢
@@ -243,8 +243,11 @@ def compute_status(
     primary = has_primary_source(supporting)
     breakdown = breakdown_by_kind(supporting)
 
+    corroborating_count = independent_count([a for a in supporting if a.tier <= 3])
+
     facts = {
         "independent_count": count,
+        "corroborating_count": corroborating_count,
         "breakdown": breakdown,
         "has_primary_source": primary,
         "contradictions": len(contradicting),
@@ -252,7 +255,6 @@ def compute_status(
     }
 
     # ---- BLOK 2: kanıt kuralları, ilk eşleşen kazanır
-    corroborating_count = independent_count([a for a in supporting if a.tier <= 3])
     if _r1_contradicted(evidence):
         result = StatusResult("contradicted", "R1", {**_base_reason("R1"), **facts})
     elif primary and corroborating_count >= strong_min_sources() and not contradicting:

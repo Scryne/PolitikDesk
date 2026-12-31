@@ -43,6 +43,8 @@ class DraftRequest(BaseModel):
 class ActionRequest(BaseModel):
     action: Literal["accepted", "edited", "regenerated", "rejected"]
     final_body: str | None = Field(default=None, max_length=4000)
+    # Engelleyici kontrole rağmen devam onayı (Spec §14.4 onay kutusu).
+    override: bool = False
 
 
 class FeedbackRequest(BaseModel):
@@ -120,7 +122,10 @@ def draft_action(draft_id: int, payload: ActionRequest) -> dict[str, Any]:
     """Kabul/düzenle/yeniden üret/reddet (F3-14)."""
     try:
         return service.apply_action(
-            draft_id=draft_id, action=payload.action, final_body=payload.final_body
+            draft_id=draft_id,
+            action=payload.action,
+            final_body=payload.final_body,
+            override=payload.override,
         )
     except GroundingBlocked as blocked:
         log.info("draft_action_grounding_blocked", draft_id=draft_id, action=payload.action)
@@ -132,10 +137,10 @@ def draft_action(draft_id: int, payload: ActionRequest) -> dict[str, Any]:
 
 
 @router.get("/drafts/{draft_id}/publish")
-def publish(draft_id: int) -> dict[str, Any]:
+def publish(draft_id: int, override: bool = False) -> dict[str, Any]:
     """Yayın köprüsü verisi (F3-15). **Gönderim yapmaz.**"""
     try:
-        return service.publish_payload(draft_id)
+        return service.publish_payload(draft_id, override=override)
     except GroundingBlocked as blocked:
         log.info("draft_publish_grounding_blocked", draft_id=draft_id)
         raise HTTPException(status_code=409, detail=blocked.as_dict()) from blocked
@@ -578,16 +583,18 @@ def get_event_evidence_card(event_id: int) -> dict[str, Any]:
 @router.get("/events/{event_id}/blindspot")
 def get_event_blindspot(event_id: int) -> dict[str, Any]:
     """Olayın medya kör noktası ve kaynak dağılım analizini döner."""
-    from politikdesk.evidence.blindspot import analyze_blindspot
+    from politikdesk.evidence.blindspot import analyze_event_coverage
 
     user_id = current_user_id()
     data = repository.event_page(event_id, user_id)
     if data is None:
         raise HTTPException(status_code=404, detail="Olay bulunamadı.")
 
-    articles = data["articles"]
-    source_names = [a.get("source_name") or a.get("slug", "") for a in articles]
-    report = analyze_blindspot(event_id=event_id, covered_sources=source_names)
+    report = analyze_event_coverage(
+        event_id,
+        data["articles"],
+        repository.registered_sources(data["event"].get("vertical")),
+    )
     return report.to_dict()
 
 

@@ -31,7 +31,7 @@ class ArchivedEvidenceItem:
 
 @dataclass
 class ArchivedPublication:
-    """Yayınlanmış bir taslağın kanıt kütüğü."""
+    """Kabul edilmiş bir taslağın kanıt kütüğü."""
 
     draft_id: int
     event_id: int
@@ -88,7 +88,8 @@ def persist_draft_archive(draft_id: int, final_body: str | None = None) -> Archi
     with connection() as conn, conn.cursor() as cur:
         cur.execute(
             """
-            SELECT id, event_id, body, angle, cited_claim_ids, model_name, engine_version
+            SELECT id, event_id, body, angle, cited_claim_ids, model, prompt_version,
+                   user_action, action_at, COALESCE(final_is_grounded, is_grounded) AS is_grounded
             FROM drafts
             WHERE id = %s;
             """,
@@ -137,8 +138,10 @@ def persist_draft_archive(draft_id: int, final_body: str | None = None) -> Archi
             cited_claim_ids=cited_ids,
             evidence_trail=evidence_items,
             extra_metadata={
-                "model_name": draft["model_name"],
-                "engine_version": draft["engine_version"],
+                "model": draft["model"],
+                "prompt_version": draft["prompt_version"],
+                "user_action": draft["user_action"],
+                "is_grounded": draft["is_grounded"],
             },
         )
 
@@ -155,18 +158,18 @@ def persist_draft_archive(draft_id: int, final_body: str | None = None) -> Archi
 
 
 def list_archived_publications(limit: int = 50) -> list[dict[str, Any]]:
-    """Yayınlanmış / kabul edilmiş arşivlenmiş taslakların listesini döndürür."""
+    """Kullanıcının kabul ettiği ya da düzenleyip kaydettiği metinler, yeniden eskiye."""
     with connection() as conn, conn.cursor() as cur:
         cur.execute(
             """
             SELECT d.id as draft_id, d.event_id, e.title as event_title,
-                   d.body, d.angle, d.user_action, d.created_at,
-                   d.cited_claim_ids, d.is_grounded
+                   COALESCE(d.final_body, d.body) AS body, d.angle, d.user_action,
+                   COALESCE(d.action_at, d.created_at) AS created_at, d.cited_claim_ids,
+                   COALESCE(d.final_is_grounded, d.is_grounded) AS is_grounded
             FROM drafts d
             JOIN events e ON e.id = d.event_id
             WHERE d.user_action IN ('accepted', 'edited', 'published')
-               OR d.is_grounded = true
-            ORDER BY d.created_at DESC
+            ORDER BY COALESCE(d.action_at, d.created_at) DESC, d.id DESC
             LIMIT %s;
             """,
             (limit,),

@@ -140,7 +140,12 @@ def test_audio_script_compiler() -> None:
 @pytest.mark.db
 def test_briefing_audio_script_endpoint() -> None:
     """GET /api/briefing/{date}/audio-script must return 200 OK and valid json."""
+    from politikdesk.briefing import generator
+
     client = TestClient(app)
+    generator.generate("morning", on=date(2026, 8, 25))
+    # Üretilmemiş gün için metin UYDURULMAZ (eskiden bugünün olayları dönerdi).
+    assert client.get("/api/briefing/2020-01-01/audio-script").status_code == 404
     resp = client.get("/api/briefing/2026-08-25/audio-script", params={"slot": "morning"})
     assert resp.status_code == 200
     data = resp.json()

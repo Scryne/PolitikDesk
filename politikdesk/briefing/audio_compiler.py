@@ -14,6 +14,18 @@ from datetime import date
 from typing import Any, Final
 
 from politikdesk.briefing.generator import BriefingContent
+from politikdesk.turkce import long_date, upper_tr
+
+# Ekranda rozet olan durum, seste cümledir; atlanırsa dinleyici çelişkili
+# bir iddiayı düz haber sanır (Spec §15 madde 3).
+STATUS_NARRATION: Final[dict[str, str]] = {
+    "strongly_corroborated": "Bu bilgi, birincil kaynak ya da bağımsız kaynaklarca güçlü biçimde teyit edildi.",
+    "partially_corroborated": "Bu bilgi kısmen teyitli; birincil kayıtla güçlü teyit yok.",
+    "attribution_verified": "Sözün söylendiği resmî kayıtta sabit; içeriğinin doğruluğu ayrı bir konudur.",
+    "single_source": "Bu bilgi şu an yalnızca tek kaynağa dayanıyor.",
+    "contradicted": "Dikkat: kaynaklar bu konuda birbiriyle çelişiyor.",
+    "unverified": "Bu bilgi henüz doğrulanmadı.",
+}
 
 # --------------------------------------------------------------------------
 # 1. Fonetik Kısaltma Genişletme Sözlüğü (TTS için Doğal Okunuş)
@@ -105,13 +117,13 @@ def compile_audio_script(content: BriefingContent) -> AudioScript:
     sections: list[AudioSection] = []
 
     slot_label = "Sabah" if content.slot == "morning" else "Akşam"
-    day_str = content.briefing_date.strftime("%d %B %Y")
+    day_str = long_date(content.briefing_date)
 
     # 1. Giriş / İntro
     intro_text = (
         f"Merhaba. PolitikDesk {slot_label} İstihbarat Bülteni'ne hoş geldiniz. "
-        f"Bugün {day_str}. Son 12 saatte bağımsız ve resmî kaynaklardan derlenen "
-        f"öne çıkan gelişmeleri ve kanıt durumlarını aktarıyoruz."
+        f"Bugün {day_str}. İzlenen kaynaklardan derlenen öne çıkan gelişmeleri "
+        f"ve kanıt durumlarını aktarıyoruz."
     )
     sections.append(
         AudioSection(
@@ -128,10 +140,14 @@ def compile_audio_script(content: BriefingContent) -> AudioScript:
         claim_part = ""
         if ev.top_claim:
             clean_claim = expand_phonetic_acronyms(ev.top_claim)
-            status_desc = "güçlü kanıtlarla teyit edildi" if ev.top_claim_status == "strongly_corroborated" else "kaynaklarca aktarılıyor"
-            claim_part = f" Bu konuda öne çıkan iddia: {clean_claim}. Bu bilgi {status_desc}."
+            status_desc = STATUS_NARRATION.get(
+                ev.top_claim_status or "unverified", STATUS_NARRATION["unverified"]
+            )
+            claim_part = (
+                f" Bu konuda öne çıkan iddia: {clean_claim.rstrip(' .')}. {status_desc}"
+            )
 
-        diversity_part = f" Gelişme {ev.independence_groups} bağımsız yayın grubu tarafından izleniyor."
+        diversity_part = f" Gelişmeyi {ev.independence_groups} yayın grubu haberleştirdi."
         story_text = f"{idx}. başlığımız: {clean_title}.{claim_part}{diversity_part}"
 
         sections.append(
@@ -148,8 +164,10 @@ def compile_audio_script(content: BriefingContent) -> AudioScript:
         sch_items = []
         for s in content.upcoming[:3]:
             title_exp = expand_phonetic_acronyms(s.get("title", ""))
-            source_exp = expand_phonetic_acronyms(s.get("source_name", ""))
-            sch_items.append(f"{source_exp} tarafından açıklanacak {title_exp}")
+            source_exp = expand_phonetic_acronyms(s.get("source_name") or "")
+            sch_items.append(
+                f"{source_exp} tarafından açıklanacak {title_exp}" if source_exp else title_exp
+            )
         schedule_text = "Günün beklenen resmî takvim gelişmeleri: " + "; ".join(sch_items) + "."
         sections.append(
             AudioSection(
@@ -164,9 +182,9 @@ def compile_audio_script(content: BriefingContent) -> AudioScript:
     if content.unverified:
         unv_count = len(content.unverified)
         unv_text = (
-            f"Dikkat çeken bir not: Sosyal medyada ve kimi yayınlarda dolaşan {unv_count} iddia, "
-            f"henüz birinci el kurumsal veya resmî belgelerle teyit edilmemiştir. "
-            f"PolitikDesk doğrulama motoru bu iddiaları doğrulanmamış statüsünde takip etmektedir."
+            f"Bir not: bu bültendeki olaylara bağlı en az {unv_count} iddia tek kaynağa dayanıyor, "
+            f"çelişkili ya da henüz doğrulanmadı. Yanlış oldukları anlamına gelmez; "
+            f"kesinleşmiş bilgi olarak aktarılmamalıdır."
         )
         sections.append(
             AudioSection(
@@ -192,7 +210,7 @@ def compile_audio_script(content: BriefingContent) -> AudioScript:
         )
     )
 
-    full_narration = "\n\n".join(f"[{s.title.upper()}]\n{s.narration}" for s in sections)
+    full_narration = "\n\n".join(f"[{upper_tr(s.title)}]\n{s.narration}" for s in sections)
     total_seconds = sum(s.estimated_seconds for s in sections)
 
     return AudioScript(

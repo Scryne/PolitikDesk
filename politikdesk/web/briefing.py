@@ -163,15 +163,9 @@ def briefing_page(on: str, slot: generator.Slot = "morning") -> str:
     # Seslendirme ve Podcast metni derleme
     from politikdesk.briefing.audio_compiler import compile_audio_script
 
-    audio_script = None
-    try:
-        content_obj = generator.build_content(slot, on=on_date)
-        audio_script = compile_audio_script(content_obj)
-    except Exception:  # noqa: BLE001
-        audio_script = None
-
+    audio_script = compile_audio_script(generator.content_of(record))
     audio_panel = ""
-    if audio_script:
+    if audio_script.sections:
         audio_actions = (
             f'<button class="btn sm ghost" type="button"'
             f'{action_attrs("copy", audio_script.full_narration, "Seslendirme metni")}>'
@@ -256,7 +250,8 @@ def briefing_audio_script(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Tarih biçimi: YYYY-AA-GG") from exc
 
-    content_obj = generator.build_content(slot, on=on_date)
-    script = compile_audio_script(content_obj)
-    return script.as_dict()
+    record = generator.get_briefing(on_date, slot)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"{on} {slot} brifingi üretilmemiş.")
+    return compile_audio_script(generator.content_of(record)).as_dict()
 

@@ -160,12 +160,19 @@ def feed(
                       'id', d.id,
                       'angle', d.angle,
                       'body', COALESCE(d.final_body, d.body),
-                      'is_grounded', d.is_grounded,
+                      'is_grounded', COALESCE(d.final_is_grounded, d.is_grounded),
                       'user_action', d.user_action,
                       'created_at', d.created_at
                     )
                     FROM drafts d
-                    WHERE d.event_id = e.id AND d.is_grounded = true
+                    WHERE d.event_id = e.id
+                      AND COALESCE(d.final_is_grounded, d.is_grounded)
+                      -- Reddedilen ya da yenisi istenen taslak paylaşıma sunulmaz;
+                      -- engelleyici kontrolü olan da onay kutusu görülmeden.
+                      AND COALESCE(d.user_action, '') NOT IN ('rejected', 'regenerated')
+                      AND (d.override_at IS NOT NULL OR NOT COALESCE(
+                            (COALESCE(d.final_check_result, d.check_result)
+                               ->>'is_blocking')::boolean, false))
                     ORDER BY d.created_at DESC LIMIT 1) AS latest_draft
             FROM events e
             WHERE {where_sql}
@@ -458,6 +465,20 @@ def official_indicator_series(*, limit_per_metric: int = 6) -> list[dict[str, An
 
     out.sort(key=lambda e: str(e["series_key"]))
     return out
+
+
+def registered_sources(vertical: str | None = None) -> list[dict[str, Any]]:
+    """İzlenen (etkin, sosyal olmayan) kaynaklar — kapsam analizinin paydası."""
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT slug, tier, independence_group FROM sources
+            WHERE is_active AND tier <= 3 AND (%s::text IS NULL OR vertical = %s)
+            ORDER BY tier, id
+            """,
+            (vertical, vertical),
+        )
+        return [dict(r) for r in cur.fetchall()]
 
 
 def event_page(event_id: int, user_id: int) -> dict[str, Any] | None:

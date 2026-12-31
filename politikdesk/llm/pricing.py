@@ -9,6 +9,7 @@ Fiyat değiştiğinde YALNIZCA bu dosya güncellenir; maliyet modeli
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date
 from typing import Final
@@ -121,6 +122,36 @@ class UnknownModelError(KeyError):
     """Fiyat tablosunda olmayan model — maliyet sessizce 0 sayılmaz."""
 
 
+# Ollama etiketi: "aile:boyut[-nicemleme]". Etiket biçimi yalnız yerel
+# sunucuda vardır; "deepseek-chat" ya da "mistral-large-latest" gibi ÜCRETLİ
+# API modelleri bu kalıba uymaz.
+_OLLAMA_TAG_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z0-9.\-_]+:[a-z0-9.\-_]+$", re.I)
+_SELF_HOSTED_PREFIXES: Final[tuple[str, ...]] = ("local", "ollama", "lmstudio", "vllm")
+
+
+def price_for(model: str, *, self_hosted: bool = False) -> ModelPrice:
+    """Modelin fiyatı; bilinmiyorsa `UnknownModelError`.
+
+    `self_hosted`: çağrı yerel bir uç noktaya gidiyor. Ücretsizliğin tek
+    güvenilir kanıtı budur; model adında "deepseek" ya da "qwen" geçmesi
+    değil — aynı adlar ücretli API'lerde de satılıyor ve ada bakarak 0 $
+    yazmak bütçe tavanını sessizce devre dışı bırakır.
+    """
+    name = model.strip()
+    price = PRICES.get(name)
+    if price is not None:
+        return price
+    if (
+        self_hosted
+        or name.lower().startswith(_SELF_HOSTED_PREFIXES)
+        or _OLLAMA_TAG_RE.match(name)
+    ):
+        return FREE_TIER
+    raise UnknownModelError(
+        f"'{model}' fiyat tablosunda yok. politikdesk/llm/pricing.py güncellenmeli."
+    )
+
+
 def estimate_cost_usd(
     model: str,
     *,
@@ -129,38 +160,14 @@ def estimate_cost_usd(
     cache_read_tokens: int = 0,
     cache_write_tokens: int = 0,
     on: date | None = None,
+    self_hosted: bool = False,
 ) -> float:
     """Bir çağrının maliyetini ABD doları olarak hesaplar.
 
     Bilinmeyen model sessizce 0 maliyet üretmez — bütçe tavanının
     farkında olmadan aşılmasını engellemek için hata fırlatır.
-    Yerel ve self-hosted modeller (Ollama/vLLM) ise doğrudan FREE_TIER ($0.0) döner.
     """
-    clean_model = model.strip()
-    price = PRICES.get(clean_model)
-    if price is None:
-        # Yerel/self-hosted model tespiti (ollama/..., local/..., localhost/...)
-        lower = clean_model.lower()
-        local_keywords = (
-            "llama",
-            "qwen",
-            "mistral",
-            "gemma",
-            "deepseek",
-            "phi",
-            "nemotron",
-        )
-        if (
-            lower.startswith(("local", "ollama", "lmstudio", "vllm"))
-            or ":latest" in lower
-            or "-instruct" in lower
-            or any(m in lower for m in local_keywords)
-        ):
-            price = FREE_TIER
-        else:
-            raise UnknownModelError(
-                f"'{model}' fiyat tablosunda yok. politikdesk/llm/pricing.py güncellenmeli."
-            )
+    price = price_for(model, self_hosted=self_hosted)
 
     in_rate, out_rate = price.rates(on or date.today())
     per_token_in = in_rate / 1_000_000

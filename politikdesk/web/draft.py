@@ -35,6 +35,7 @@ from fastapi.responses import HTMLResponse
 from politikdesk.editorial import repository as editorial_repo
 from politikdesk.editorial.checker import SEVERITY_MARK
 from politikdesk.editorial.generator import ANGLES
+from politikdesk.editorial.service import effective_review
 from politikdesk.web.ui import (
     action_attrs,
     button,
@@ -71,24 +72,27 @@ _MARK_TONE = {
 }
 
 
-def _gate_summary(draft: dict[str, Any]) -> str:
+def _gate_summary(draft: dict[str, Any], review: dict[str, Any]) -> str:
     """Ekranın ilk cevabı: yayımlanabilir mi?
 
     Tek satırda ve en üstte; detay aşağıdaki iki panelde. Kullanıcı bu
-    satırı okuyup sayfayı kapatabilmeli.
+    satırı okuyup sayfayı kapatabilmeli. Cevap, YAYINA GİDECEK metne
+    aittir: düzenlenmiş metnin kendi denetimi okunur.
     """
-    grounded = bool(draft["is_grounded"])
-    check = draft.get("check_result") or {}
-    blocking = bool(check.get("is_blocking"))
+    problems = review["grounding_result"].get("problems") or []
 
-    if not grounded:
+    if not review["is_grounded"]:
+        reason = (
+            "Taslak hiçbir geçerli iddiaya dayanmıyor."
+            if problems and not review["grounding_result"].get("issues")
+            else "Metinde kanıt setinde bulunmayan bir sayı, tarih veya alıntı var."
+        )
         return notice(
-            "<p><b>Bu taslak kullanılamaz.</b> Metinde kanıt setinde "
-            "bulunmayan bir sayı, tarih veya alıntı var. Yeniden üret veya "
-            "elle düzelt.</p>",
+            f"<p><b>Bu metin yayımlanamaz.</b> {reason} Aşağıda elle düzeltip "
+            "kaydedersen yeniden denetlenir; ya da yeniden üret.</p>",
             tone="bad",
         )
-    if blocking:
+    if review["check_result"].get("is_blocking") and not draft.get("override_at"):
         return notice(
             "<p><b>Yayın engelleyici var.</b> Kanıta bağlanamayan sayısal "
             "iddia bulunuyor; devam etmek için aşağıdaki kutuyu işaretlemen "
@@ -96,8 +100,8 @@ def _gate_summary(draft: dict[str, Any]) -> str:
             tone="warn",
         )
     return notice(
-        "<p><b>Yayımlanabilir.</b> Grounding temiz ve yayın öncesi "
-        "kontrolde engelleyici bulunmadı.</p>",
+        "<p><b>Yayımlanabilir.</b> Metindeki sayı, tarih ve alıntılar kanıtta "
+        "bulundu; yayın öncesi kontrolde engelleyici yok.</p>",
         tone="ok",
     )
 
@@ -128,10 +132,14 @@ def _grounding_panel(grounding: dict[str, Any] | None, is_grounded: bool) -> str
         )
         for i in grounding.get("issues", [])
     )
+    problem_rows = "".join(
+        ruled("contradicted", f'<div style="font-size:var(--text-sm)">{esc(p)}</div>')
+        for p in grounding.get("problems") or []
+    )
     return card(
         f'<p style="margin:0 0 var(--space-4)">Kanıtta olmayan öğeler '
         f"({esc(checked)} denetlendi):</p>"
-        f'<div class="stack-sm">{issues}</div>'
+        f'<div class="stack-sm">{issues}{problem_rows}</div>'
         f'<p class="subtle" style="margin:var(--space-4) 0 0;'
         f'font-size:var(--text-xs)">Kayıt silinmedi: kapı G3 koşul 2 bir '
         f"ORANDIR ve düşen taslakları saymazsa anlamını yitirir.</p>",
@@ -139,7 +147,7 @@ def _grounding_panel(grounding: dict[str, Any] | None, is_grounded: bool) -> str
     )
 
 
-def _check_panel(check: dict[str, Any] | None) -> str:
+def _check_panel(check: dict[str, Any] | None, *, overridden: bool = False) -> str:
     """Spec §14.4'ün ekran karşılığı."""
     if not check:
         return card(
@@ -162,7 +170,12 @@ def _check_panel(check: dict[str, Any] | None) -> str:
     )
 
     blocking = ""
-    if check.get("is_blocking"):
+    if check.get("is_blocking") and overridden:
+        blocking = (
+            '<p class="subtle" style="margin:var(--space-4) 0 0;font-size:var(--text-xs)">'
+            "Engelleyiciye rağmen devam onayı verildi ve denetim izine yazıldı.</p>"
+        )
+    elif check.get("is_blocking"):
         blocking = f"""
 <div style="margin-top:var(--space-4)">
 {
@@ -195,7 +208,13 @@ def draft_page(draft_id: int) -> str:
 
     angle_label = ANGLES.get(draft["angle"], (draft["angle"], ""))[0]
     body_text = draft.get("final_body") or draft["body"]
-    is_grounded = bool(draft["is_grounded"])
+    review = effective_review(draft)
+    is_grounded = review["is_grounded"]
+    needs_override = bool(
+        is_grounded
+        and review["check_result"].get("is_blocking")
+        and not draft.get("override_at")
+    )
 
     action = draft.get("user_action")
     action_note = ""
@@ -214,10 +233,6 @@ def draft_page(draft_id: int) -> str:
         )
 
     cited = ", ".join(str(i) for i in (draft["cited_claim_ids"] or [])) or "—"
-    disabled_note = (
-        ' title="Grounding düştüğü için metin düzenlemeye kapalı"' if not is_grounded else ""
-    )
-
     body = f"""
 {
         page_head(
@@ -236,16 +251,16 @@ def draft_page(draft_id: int) -> str:
 </div>
 
 <div class="stack">
-  {_gate_summary(draft)}
+  {_gate_summary(draft, review)}
 
   <div class="halves">
-    {_grounding_panel(draft.get("grounding_result"), is_grounded)}
-    {_check_panel(draft.get("check_result"))}
+    {_grounding_panel(review["grounding_result"], is_grounded)}
+    {_check_panel(review["check_result"], overridden=bool(draft.get("override_at")))}
   </div>
 
   {
         card(
-            f'<textarea id="body"{"" if is_grounded else " disabled"}{disabled_note}'
+            f'<textarea id="body" maxlength="4000"'
             f' aria-label="Taslak metni">{esc(body_text)}</textarea>'
             f'<div class="row" style="margin-top:12px;justify-content:space-between;align-items:center">'
             f'<span class="subtle" style="font-size:var(--text-xs)">'
@@ -260,14 +275,13 @@ def draft_page(draft_id: int) -> str:
                 icon_name="check",
                 action="act",
                 action_args=("accepted",),
-                disabled=not is_grounded,
+                disabled=not is_grounded or needs_override,
                 id_="go",
             )
             + button(
                 "Düzenlemeyi kaydet",
                 action="act",
                 action_args=("edited",),
-                disabled=not is_grounded,
             )
             + button(
                 "Yeniden üret", icon_name="refresh", action="act", action_args=("regenerated",)
@@ -334,43 +348,88 @@ if (bodyEl) {{
   updateCounters();
 }}
 
+function pdOverride(){{
+  var box = document.getElementById('override');
+  return !!(box && box.checked);
+}}
+
+function pdBlockIntent(reason){{
+  var link = document.getElementById('intent');
+  if (!link) return;
+  link.removeAttribute('href');
+  link.removeAttribute('target');
+  link.setAttribute('aria-disabled', 'true');
+  link.title = reason;
+}}
+
+// Sunucunun reddi düz metin, nesne ya da doğrulama listesi olabilir.
+async function pdReason(r, fallback){{
+  try {{
+    var d = (await r.json()).detail;
+    if (typeof d === 'string') return d;
+    if (d && typeof d.message === 'string') return d.message;
+  }} catch (e) {{}}
+  return fallback;
+}}
+
 async function pdRefreshIntent(){{
   var link = document.getElementById('intent');
   if (!link) return;
+  // Bağlantı KAYDEDİLMİŞ metni taşır. Ekrandaki metin değişmişse eski
+  // metni göndermek yerine kapanır.
+  if (pdBody() !== INITIAL_BODY) {{ pdBlockIntent('Önce düzenlemeyi kaydet'); return; }}
   try {{
-    var r = await fetch('/api/drafts/' + DRAFT_ID + '/publish');
-    if (!r.ok) throw new Error(r.status);
+    var r = await fetch('/api/drafts/' + DRAFT_ID + '/publish' + (pdOverride() ? '?override=true' : ''));
+    if (!r.ok) {{ pdBlockIntent(await pdReason(r, 'Yayın adresi alınamadı. Sayfayı yenile.')); return; }}
     link.href = (await r.json()).web_intent_url;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
+    link.removeAttribute('aria-disabled');
+    link.title = "Yeni sekmede X'te aç";
   }} catch (e) {{
-    link.removeAttribute('href');
-    link.setAttribute('aria-disabled', 'true');
-    link.title = 'Yayın adresi alınamadı — sayfayı yenile';
+    pdBlockIntent('Yayın adresi alınamadı. Bağlantını kontrol edip sayfayı yenile.');
   }}
 }}
 pdRefreshIntent();
+if (bodyEl) bodyEl.addEventListener('change', pdRefreshIntent);
+if (bodyEl) bodyEl.addEventListener('input', function(){{
+  if (pdBody() !== INITIAL_BODY) pdBlockIntent('Önce düzenlemeyi kaydet');
+}});
 
 function pdCopyDraft(){{
   window.pdCopy(pdBody(), 'Taslak metni');
 }}
 
+var pdBusy = false;
 async function pdAct(action){{
-  var payload = {{action: action}};
+  if (pdBusy) return;
+  var payload = {{action: action, override: pdOverride()}};
   if (action === 'accepted' || action === 'edited') payload.final_body = pdBody();
-  var r = await fetch('/api/drafts/' + DRAFT_ID + '/action', {{
-    method:'POST', headers:{{'Content-Type':'application/json'}},
-    body: JSON.stringify(payload)
-  }});
-  if (!r.ok) {{
-    window.pdToast('Kaydedilemedi. Bağlantını kontrol edip tekrar dene.');
+  if (action === 'edited' && !pdBody().trim()) {{
+    window.pdToast('Metin boş. Kaydetmek için bir metin yaz.');
     return;
   }}
-  var data = await r.json();
-  if (action === 'regenerated') {{ location.href = '/event/' + EVENT_ID; return; }}
-  window.pdToast('Kaydedildi.' + (data.edit_distance !== null && data.edit_distance !== undefined
-        ? ' Düzenleme mesafesi: ' + data.edit_distance : ''));
-  setTimeout(function(){{ location.reload(); }}, 600);
+  pdBusy = true;
+  try {{
+    var r = await fetch('/api/drafts/' + DRAFT_ID + '/action', {{
+      method:'POST', headers:{{'Content-Type':'application/json'}},
+      body: JSON.stringify(payload)
+    }});
+    if (!r.ok) {{
+      window.pdToast(await pdReason(r, 'Kaydedilemedi. Biraz sonra tekrar dene.'));
+      return;
+    }}
+    var data = await r.json();
+    if (action === 'regenerated') {{ location.href = '/event/' + EVENT_ID; return; }}
+    window.pdToast(data.is_grounded === false
+      ? 'Kaydedildi ama metin denetimden geçmedi. Ayrıntı Grounding panelinde.'
+      : 'Kaydedildi.');
+    setTimeout(function(){{ location.reload(); }}, 900);
+  }} catch (e) {{
+    window.pdToast('Kaydedilemedi. Bağlantını kontrol edip tekrar dene.');
+  }} finally {{
+    pdBusy = false;
+  }}
 }}
 
 window.pdAction('act', pdAct);
@@ -379,6 +438,7 @@ window.pdAction('copy-draft', pdCopyDraft);
 window.pdAction('override-toggle', function(el){{
   var go = document.getElementById('go');
   if (go) go.disabled = !el.checked;
+  pdRefreshIntent();
 }});
 """
     return page(

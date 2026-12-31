@@ -67,7 +67,9 @@ METRIC_PATTERNS: Final[dict[str, tuple[str, ...]]] = {
 }
 
 # Sayı + yüzde biçimleri: "%37", "yüzde 37", "yüzde 35,5", "%1,78"
-_NUM = r"(\d{1,3}(?:\.\d{3})*(?:,\d+)?|\d+(?:\.\d+)?)"
+# Binlik gruplama en az bir tam grup ister ve ardından rakam gelemez; aksi
+# halde "%44.38" ilk dalda "44" okunup 44,38 ile çelişki üretiyordu.
+_NUM = r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?(?!\d)|\d+(?:[.,]\d+)?)"
 _PERCENT_RE: Final[re.Pattern[str]] = re.compile(rf"(?:%\s*{_NUM}|yuzde\s+{_NUM})", re.IGNORECASE)
 
 # Bir yüzdenin hangi metriğe ait olduğunu ararken bakılacak pencere.

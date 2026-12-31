@@ -31,36 +31,8 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from typing import Any
 
-# Türkçe kısa ay adları. `%b` locale'e bağlıdır ve konteynerde İngilizce
-# döner — bu yüzden tablo elle tutulur.
-MONTHS_SHORT: tuple[str, ...] = (
-    "Oca",
-    "Şub",
-    "Mar",
-    "Nis",
-    "May",
-    "Haz",
-    "Tem",
-    "Ağu",
-    "Eyl",
-    "Eki",
-    "Kas",
-    "Ara",
-)
-MONTHS_LONG: tuple[str, ...] = (
-    "Ocak",
-    "Şubat",
-    "Mart",
-    "Nisan",
-    "Mayıs",
-    "Haziran",
-    "Temmuz",
-    "Ağustos",
-    "Eylül",
-    "Ekim",
-    "Kasım",
-    "Aralık",
-)
+from politikdesk.turkce import MONTHS_LONG, MONTHS_SHORT, local
+
 DAYS_SHORT: tuple[str, ...] = ("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
 
 EMPTY = "—"  # em-dash: "veri yok" için tek işaret, "-" veya "N/A" değil
@@ -123,17 +95,23 @@ def money(value: float | None, decimals: int = 2) -> str:
 
 
 def _as_datetime(value: Any) -> datetime | None:
-    if isinstance(value, datetime):
-        return value
-    if isinstance(value, date):
-        return datetime(value.year, value.month, value.day)
+    """Girdiyi KULLANICININ saat diliminde bir ana çevirir.
+
+    Veritabanı damgaları saat dilimiyle, oturumun diliminde (üretimde UTC)
+    gelir. Çevrilmeden basılınca 14:32'de olan şey ekranda 11:32 yazıyor,
+    gece yarısı civarında gün de kayıyordu.
+    """
     if isinstance(value, str) and value.strip():
         # Servis katmanı bazı tarihleri `isoformat()` dizesi olarak taşır (vaat kütüğü);
         # onlar `2026-11-10` diye ham ISO basılıyordu (Ek B.1: `10 Kas 2026`).
         try:
-            return datetime.fromisoformat(value.strip())
+            value = datetime.fromisoformat(value.strip())
         except ValueError:
             return None
+    if isinstance(value, datetime):
+        return local(value)
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day)
     return None
 
 

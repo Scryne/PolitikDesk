@@ -42,7 +42,9 @@ def test_blindspot_mainstream_only():
     assert report.severity == "mainstream_only"
     assert report.tier_breakdown.tier2_mainstream == 3
     assert report.tier_breakdown.tier3_independent == 0
-    assert "Ana Akım" in report.summary_label
+    # T1/T2 kayıtta "resmî kurum" ve "ajans"tır; "ana akım" siyasi bir
+    # konum etiketiydi ve ürün kısıtına aykırıydı (denetim 2026-12-30, 25).
+    assert "Resmî / Ajans" in report.summary_label
 
 
 def test_blindspot_balanced():

@@ -161,12 +161,59 @@ def merge_key(
 def group_by_independence(
     articles: list[EvidenceArticle], *, max_distance: int = WIRE_COPY_MAX_DISTANCE
 ) -> dict[str, list[EvidenceArticle]]:
-    """Makaleleri bağımsızlık anahtarına göre gruplar."""
+    """Makaleleri bağımsızlık anahtarına göre gruplar.
+
+    Kopya ilişkisi **geçişli** uygulanır: A≈B ve B≈C ise üçü tek kümedir.
+    Çift çift bakan `merge_key` zincirde iki ayrı `dup:` anahtarı üretir,
+    ayrıca yayın grubu olan özgün metni kopyasından ayrı sayardı; ikisi de
+    bağımsız sayımı ŞİŞİRİR. Bir kopyanın kümesi, içindeki yayın grubu
+    ya da ajans anahtarını alır.
+    """
+    n = len(articles)
+    parent = list(range(n))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    keys = [merge_key(a, others=articles, max_distance=max_distance) for a in articles]
+    for i in range(n):
+        for j in range(i + 1, n):
+            same_key = keys[i] == keys[j]
+            # Yayın grubu ya da ajans kimliği olan iki FARKLI yayın kopya
+            # diye birleştirilmez (Spec §8.2 kural 1 önceliklidir); en az
+            # biri kimliksizse kopya bağı kurulur.
+            both_owned = _has_own_group(articles[i]) and _has_own_group(articles[j])
+            if same_key or (not both_owned and is_copy_paste(articles[i], articles[j])):
+                parent[find(j)] = find(i)
+
+    clusters: dict[int, list[int]] = {}
+    for i in range(n):
+        clusters.setdefault(find(i), []).append(i)
+
     groups: dict[str, list[EvidenceArticle]] = {}
-    for article in articles:
-        key = merge_key(article, others=articles, max_distance=max_distance)
-        groups.setdefault(key, []).append(article)
+    for members in clusters.values():
+        owned = [keys[i] for i in members if _has_own_group(articles[i])]
+        if owned:
+            # Kopya birden çok gruba bağlanabilir; gruplar ayrı kalır,
+            # kopya ilk gruba yazılır. Böylece hiçbir grup kaybolmaz.
+            for i in members:
+                key = keys[i] if _has_own_group(articles[i]) else owned[0]
+                groups.setdefault(key, []).append(articles[i])
+            continue
+        distinct = {keys[i] for i in members}
+        if len(members) == 1 or len(distinct) == 1:
+            key = keys[members[0]]
+        else:
+            key = f"dup:{min(articles[i].article_id for i in members)}"
+        groups.setdefault(key, []).extend(articles[i] for i in members)
     return groups
+
+
+def _has_own_group(article: EvidenceArticle) -> bool:
+    return bool(article.independence_group) or article.is_wire
 
 
 def independent_count(

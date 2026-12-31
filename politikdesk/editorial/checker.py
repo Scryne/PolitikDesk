@@ -42,7 +42,7 @@ from politikdesk.editorial.grounding_check import (
 from politikdesk.editorial.guards import ClaimForGeneration
 from politikdesk.nlp.claims import fold_text
 
-CHECKER_VERSION: Final[str] = "prepublish-check@1.0.0"
+CHECKER_VERSION: Final[str] = "prepublish-check@1.1.0"
 
 Severity = Literal["ok", "warn", "error", "info"]
 
@@ -343,6 +343,10 @@ def _check_news_opinion(draft: GeneratedDraft, sentences: Sequence[str]) -> Chec
 
 def _check_single_source(cited: Sequence[ClaimForGeneration]) -> CheckItem:
     """4 — Tek kaynaklı iddia kullanımı."""
+    if not cited:
+        return CheckItem(
+            "single_source", "Taslak hiçbir iddiaya atıf yapmıyor", "error", "(0 iddia)"
+        )
     weak = [
         c for c in cited if c.evidence_status in ("single_source", "unverified", "contradicted")
     ]
@@ -541,9 +545,13 @@ def _check_imputation_language(sentences: Sequence[str]) -> CheckItem:
     """
     alerts: list[str] = []
     for s in sentences:
+        # Liste de cümle gibi katlanır: "rüşvet aldı" ham hâliyle katlanmış
+        # metinde ("rusvet aldı") hiç bulunmuyor, kontrol her zaman ✓ dönüyordu.
         s_folded = fold_text(s)
+        if any(fold_text(hedge) in s_folded for hedge in _ATTRIBUTION_HEDGES):
+            continue
         for imp in _IMPUTATION_WORDS:
-            if imp in s_folded and not any(hedge in s_folded for hedge in _ATTRIBUTION_HEDGES):
+            if fold_text(imp) in s_folded:
                 alerts.append(f"Doğrudan isnat: '{imp}' (aktarım dili önerilir)")
 
     if alerts:
@@ -573,7 +581,9 @@ def run_checks(
     satırı; verilmezse biçim denetimi atlanır.
     """
     cited_ids = set(draft.cited_claim_ids)
-    cited = [c for c in claims if c.claim_id in cited_ids] or list(claims)
+    # Atıf yoksa boş kalır: tüm iddialara düşmek, kaynaksız taslağa "Kaynak
+    # linki mevcut ✓" yazıyordu.
+    cited = [c for c in claims if c.claim_id in cited_ids]
 
     evidence_texts = [
         *(c.claim_text for c in claims),

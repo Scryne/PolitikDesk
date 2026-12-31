@@ -305,25 +305,27 @@ def _sources_table(data: dict[str, Any]) -> str:
 
 def _blindspot_block(data: dict[str, Any]) -> str:
     """MEDYA KAPSAMI VE KÖR NOKTA RADARI."""
-    from politikdesk.evidence.blindspot import analyze_blindspot
+    from politikdesk.evidence.blindspot import analyze_event_coverage
 
     event = data["event"]
     articles = data["articles"]
-    source_names = [a.get("source_name") or a.get("source_slug", "") for a in articles]
-    report = analyze_blindspot(event_id=event["id"], covered_sources=source_names)
+    report = analyze_event_coverage(
+        event["id"], articles, repository.registered_sources(event.get("vertical"))
+    )
 
     tier_b = report.tier_breakdown
     dist_items = [
-        ("T1 Resmî / Birincil", float(tier_b.tier1_official), f"{tier_b.tier1_official} kaynak"),
-        ("T2 Ajans / Ana Akım", float(tier_b.tier2_mainstream), f"{tier_b.tier2_mainstream} kaynak"),
-        ("T3 Bağımsız / Sektörel", float(tier_b.tier3_independent), f"{tier_b.tier3_independent} kaynak"),
+        ("T1 Resmî", float(tier_b.tier1_official), f"{tier_b.tier1_official} kaynak"),
+        ("T2 Ajans", float(tier_b.tier2_mainstream), f"{tier_b.tier2_mainstream} kaynak"),
+        ("T3 Medya", float(tier_b.tier3_independent), f"{tier_b.tier3_independent} kaynak"),
     ]
     dist_html = distribution(dist_items)
 
     severity_tones = {
         "balanced": "ok",
+        "official_only": "warn",
         "mainstream_only": "warn",
-        "independent_only": "bad",
+        "independent_only": "warn",
         "single_source": "warn",
         "minimal": "warn",
     }
@@ -336,7 +338,8 @@ def _blindspot_block(data: dict[str, Any]) -> str:
         f'<p class="eyebrow" style="margin-bottom:var(--space-2)">Medya Kademesi Dağılımı</p>'
         f'{dist_html}'
         f'<p class="subtle" style="margin:var(--space-3) 0 0;font-size:var(--text-xs)">'
-        f'{len(report.covered_sources)} kaynak haberi geçti, {len(report.missing_sources)} kaynak henüz haberleştirmedi.</p>',
+        f"İzlenen {report.total_sources_count} yayın grubundan "
+        f"{report.covered_count} tanesi haberi geçti.</p>",
         title="Medya Kapsamı ve Kör Nokta Radarı",
         actions=f'<span class="subtle" style="font-size:var(--text-xs)">%{int(report.coverage_ratio*100)} kapsama</span>',
     )

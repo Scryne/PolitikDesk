@@ -17,23 +17,26 @@ Kullanım:
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
 import time
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, TypedDict
+from urllib.parse import urlsplit
 
 from politikdesk.config import JSON_MODES, Settings, get_settings
 from politikdesk.llm.budget import BudgetGuard, CallRecord
 from politikdesk.llm.errors import (
     LLMError,
     LLMHTTPError,
+    LLMModelUnpriced,
     LLMNotConfigured,
     LLMRefusal,
     SchemaValidationError,
 )
-from politikdesk.llm.pricing import estimate_cost_usd
+from politikdesk.llm.pricing import UnknownModelError, estimate_cost_usd, price_for
 from politikdesk.observability import get_logger
 
 log = get_logger(__name__)
@@ -212,6 +215,18 @@ def _retry_after_seconds(response: Any) -> float | None:
         return None
 
 
+def _is_self_hosted(url: str) -> bool:
+    """Uç nokta bu makinede ya da yerel ağda mı? (Ücretsizliğin kanıtı.)"""
+    host = (urlsplit(url).hostname or "").lower()
+    if host in ("localhost", "host.docker.internal", "ollama") or host.endswith(".local"):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_private or address.is_unspecified
+
+
 class _OpenAICompatBackend:
     """OpenAI uyumlu `/chat/completions` arka ucu.
 
@@ -243,6 +258,7 @@ class _OpenAICompatBackend:
             api_key_env if api_key_env is not None else settings.llm_api_key_env
         ) or ""
         self._mode = (json_mode if json_mode else settings.llm_json_mode) or "json_schema"
+        self.self_hosted = _is_self_hosted(self._base_url)
 
     # -- altyapı -------------------------------------------------------------
     @property
@@ -544,6 +560,13 @@ class LLMClient:
             else self.settings.llm_effort_generation
         )
 
+    @staticmethod
+    def _require_price(backend: Backend, model: str) -> None:
+        try:
+            price_for(model, self_hosted=getattr(backend, "self_hosted", False))
+        except UnknownModelError as exc:
+            raise LLMModelUnpriced(model) from exc
+
     def complete_json(
         self,
         *,
@@ -567,9 +590,11 @@ class LLMClient:
         backend = self._backend_for(task)
 
         self.guard.check()
+        self._require_price(backend, primary_model)
 
         started = time.perf_counter()
         effective_model = primary_model
+        used_backend = backend
         try:
             text, usage = backend.complete_json(
                 model=primary_model,
@@ -595,6 +620,7 @@ class LLMClient:
                     error=str(primary_exc),
                 )
                 try:
+                    self._require_price(fallback_backend, fallback_model)
                     text, usage = fallback_backend.complete_json(
                         model=fallback_model,
                         system=system,
@@ -604,6 +630,7 @@ class LLMClient:
                         max_tokens=max_tokens,
                     )
                     effective_model = fallback_model
+                    used_backend = fallback_backend
                 except Exception as fallback_exc:
                     latency_ms = int((time.perf_counter() - started) * 1000)
                     self.guard.record(
@@ -634,7 +661,11 @@ class LLMClient:
                 raise
 
         latency_ms = int((time.perf_counter() - started) * 1000)
-        cost = estimate_cost_usd(effective_model, **usage)
+        cost = estimate_cost_usd(
+            effective_model,
+            self_hosted=getattr(used_backend, "self_hosted", False),
+            **usage,
+        )
 
         self.guard.record(
             CallRecord(

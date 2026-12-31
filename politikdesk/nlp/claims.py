@@ -27,7 +27,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any
+from decimal import Decimal, InvalidOperation
+from typing import Any, Final
 
 from politikdesk.observability import get_logger
 
@@ -243,6 +244,65 @@ _CLAIM_VERB_NORM: dict[str, str] = {
 
 
 # ------------------------------------------------------- tekilleştirme
+_UNIT_SCALES: Final[dict[str, int]] = {
+    "bin": 3,
+    "milyon": 6,
+    "milyar": 9,
+    "trilyon": 12,
+    "katrilyon": 15,
+}
+# Aynı birimin yazım biçimleri. Kur ya da ölçü DÖNÜŞÜMÜ değildir: yalnızca
+# iki yazımın aynı şeyi söylediği kesin olanlar buradadır.
+_UNIT_NAMES: Final[dict[str, str]] = {
+    "%": "",
+    "yuzde": "",
+    "percent": "",
+    "tl": "try",
+    "turk lirasi": "try",
+    "lira": "try",
+    "₺": "try",
+    "dolar": "usd",
+    "abd dolari": "usd",
+    "$": "usd",
+    "euro": "eur",
+    "avro": "eur",
+    "€": "eur",
+}
+
+
+def canonical_quantity(value: Any, unit: Any) -> tuple[str, str]:
+    """Bir büyüklüğü karşılaştırılabilir (sayı, birim) ikilisine indirir.
+
+    `37` ile `37.0` aynı sayıdır; `5 milyar TL` ile `5000 milyon TL` de.
+    Ham JSON değerini metne çevirmek bu ikilileri ayrı iddia sayıyordu ve
+    kanıt bağları bölündüğü için `independent_count` hiç yükselmiyordu.
+    Öte yandan `37 TL` ile `%37` aynı büyüklük DEĞİLDİR; birim imzaya girer.
+
+    Boş birim yüzde ile aynı kovaya düşer: çıkarım, yüzde metriklerinde
+    birimi sık sık boş bırakıyor.
+    """
+    words = fold_text(str(unit or "")).replace("ı", "i").split()
+    exponent = 0
+    rest: list[str] = []
+    for word in words:
+        if word in _UNIT_SCALES:
+            exponent += _UNIT_SCALES[word]
+        else:
+            rest.append(word)
+    base = " ".join(rest)
+    base = _UNIT_NAMES.get(base, base)
+    try:
+        number = Decimal(str(value)).scaleb(exponent)
+    except (InvalidOperation, ValueError):
+        return str(value), base
+    if not number.is_finite():
+        return str(value), base
+    text = format(number, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return ("0" if text in ("-0", "") else text), base
+
+
 def claim_signature(claim: ExtractedClaim) -> str:
     """F2-09: aynı iddianın iki kez kaydedilmesini engelleyen imza.
 
@@ -258,7 +318,8 @@ def claim_signature(claim: ExtractedClaim) -> str:
     """
     if claim.claim_type == "number" and claim.normalized_value:
         v = claim.normalized_value
-        return f"num:{v.get('metric')}:{v.get('value')}:{v.get('period')}"
+        number, unit = canonical_quantity(v.get("value"), v.get("unit"))
+        return f"num:{v.get('metric')}:{number}:{unit}:{v.get('period')}"
 
     raw_tokens = re.findall(r"\w+", fold_text(claim.claim_text))
     tokens = []

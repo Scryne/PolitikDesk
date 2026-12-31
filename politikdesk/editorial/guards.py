@@ -102,6 +102,13 @@ class GroundingBlocked(Exception):
         }
 
 
+class CheckBlocked(GroundingBlocked):
+    """Engelleyici yayın öncesi kontrol, açık onay olmadan geçilemez (Spec §14.4)."""
+
+    def as_dict(self) -> dict[str, Any]:
+        return {**super().as_dict(), "reason": "check_blocking"}
+
+
 @dataclass(frozen=True)
 class ClaimForGeneration:
     """Üretime girecek tek bir iddia ve kanıtı.

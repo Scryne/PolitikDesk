@@ -25,6 +25,22 @@ class LLMNotConfigured(LLMError):
         )
 
 
+class LLMModelUnpriced(LLMNotConfigured):
+    """Seçili modelin fiyatı bilinmiyor — çağrı YAPILMADAN durur.
+
+    Fiyat çağrıdan sonra aranırsa para harcanmış ama deftere yazılmamış
+    olur; bütçe tavanı o harcamayı hiç görmez.
+    """
+
+    def __init__(self, model: str) -> None:
+        self.variable = "PD_LLM_MODEL_*"
+        LLMError.__init__(
+            self,
+            f"'{model}' modelinin fiyatı politikdesk/llm/pricing.py tablosunda yok. "
+            "Tabloya eklenmeden çağrı yapılmaz: bütçe tavanı işletilemez.",
+        )
+
+
 class LLMHTTPError(LLMError):
     """Sağlayıcı HTTP hata döndürdü (OpenAI uyumlu arka uç).
 

@@ -34,9 +34,9 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final, Literal
 
-from politikdesk.nlp.claims import fold_text
+from politikdesk.nlp.claims import canonical_quantity, fold_text
 
-CHECKER_VERSION: Final[str] = "grounding-check@1.0.0"
+CHECKER_VERSION: Final[str] = "grounding-check@1.1.0"
 
 IssueKind = Literal["number", "date", "quote"]
 
@@ -79,7 +79,7 @@ _MONTH_ALT: Final[str] = "|".join(sorted(_MONTH_INDEX, key=len, reverse=True))
 # "12 Ağustos 2026" / "12 ağustosta" / "Ağustos 2026" / "ağustosta"
 # Ek (-ta, -da, -'ta, -ında) yakalanır ve atılır.
 _DATE_TEXT_RE: Final[re.Pattern[str]] = re.compile(
-    rf"(?:(?P<day>\d{{1,2}})\s+)?"
+    rf"(?:(?:(?P<day0>\d{{1,2}})\s*(?:-|–|ve|ile)\s*)?(?P<day>\d{{1,2}})\s+)?"
     rf"\b(?P<month>{_MONTH_ALT})(?:[’'ʼ]?[a-zıi]{{0,5}})?"
     rf"(?:\s+(?P<year>\d{{4}}))?"
 )
@@ -112,7 +112,7 @@ _YEAR_RE: Final[re.Pattern[str]] = re.compile(r"(?:19|20)\d{2}")
 # ---------------------------------------------------------------- alıntı
 # Tırnak biçimleri: düz, tipografik, açılı. Kesme işareti (') KASITLI
 # olarak yok: Türkçede ek ayırıcıdır ("TÜİK'in"), alıntı işareti değil.
-_QUOTE_RE: Final[re.Pattern[str]] = re.compile(r"[\"“”]([^\"“”]{2,300})[\"“”]|«([^»]{2,300})»")
+_QUOTE_RE: Final[re.Pattern[str]] = re.compile(r"[\"“”]([^\"“”]{2,4000})[\"“”]|«([^»]{2,4000})»")
 # Tek kelimelik "vurgu tırnağı" alıntı sayılmaz: hem yaygın bir üslup
 # aracıdır hem de tek kelime kanıt metninde neredeyse her zaman geçer,
 # yani denetleyici değeri sıfırdır.
@@ -236,8 +236,8 @@ def _separator_readings(token: str) -> set[Decimal]:
     return readings
 
 
-def _number_candidates(text: str) -> list[tuple[str, set[Decimal]]]:
-    """Metindeki her sayı geçişi için kabul edilebilir değer kümesi.
+def _number_candidates(text: str) -> list[tuple[str, set[Decimal], int]]:
+    """Metindeki her sayı geçişi: (yazım, kabul edilebilir değerler, konum).
 
     Harfe BİTİŞİK rakamlar atlanır ("C1", "BIST100", "A101"). Bunlar
     veri değil, tanımlayıcıdır. Kıyaslama koşumunda gerçek bir yanlış
@@ -248,7 +248,7 @@ def _number_candidates(text: str) -> list[tuple[str, set[Decimal]]]:
     Referansın gövdede yer alması yine de istenmez; onu doğru katman
     yakalar (F3-13 "bağlanamayan cümle"), grounding değil.
     """
-    out: list[tuple[str, set[Decimal]]] = []
+    out: list[tuple[str, set[Decimal], int]] = []
     for match in _NUMBER_RE.finditer(text):
         token = match.group(0)
         preceding = text[match.start() - 1] if match.start() else ""
@@ -258,15 +258,16 @@ def _number_candidates(text: str) -> list[tuple[str, set[Decimal]]]:
         if not values:
             continue
 
-        # "3,5 milyar" hem 3.5 hem 3_500_000_000 olarak kabul edilir:
-        # kanıt hangisini yazdıysa taslak diğerini yazabilsin.
+        # "3,5 milyar" yalnızca 3_500_000_000'dur. Çarpansız 3,5 de kabul
+        # edilseydi kanıttaki "5 banka", taslaktaki "5 milyar" ifadesini
+        # doğrulardı. "3500000000" yazan kanıt zaten aynı değere çözülür.
         tail = text[match.end() : match.end() + 16]
         magnitude = _MAGNITUDE_RE.match(tail)
         if magnitude:
             scale = _MAGNITUDES[magnitude.group(1)]
-            values = values | {(v * scale).normalize() for v in values}
+            values = {(v * scale).normalize() for v in values}
 
-        out.append((token, values))
+        out.append((token, values, match.start()))
     return out
 
 
@@ -288,6 +289,8 @@ class _DateMention:
     raw: str
     tokens: frozenset[str]
     primary: str
+    start: int = 0
+    end: int = 0
 
 
 def _date_mentions(text: str) -> list[_DateMention]:
@@ -299,12 +302,25 @@ def _date_mentions(text: str) -> list[_DateMention]:
     """
     mentions: list[_DateMention] = []
 
-    def _calendar(raw: str, year: str | None, month: int | None, day: int | None) -> None:
+    def _calendar(
+        m: re.Match[str],
+        year: str | None,
+        month: int | None,
+        day: int | None,
+        extra_day: int | None = None,
+    ) -> None:
         tokens: set[str] = set()
         primary = ""
         if month is not None:
             tokens.add(f"--{month:02d}")
             primary = f"--{month:02d}"
+            # Yılsız gün de bir iddiadır: "12 ağustos", kanıttaki
+            # "20 ağustos" ile yalnızca ayı paylaşır, tarihi paylaşmaz.
+            if day is not None:
+                primary = f"--{month:02d}-{day:02d}"
+                tokens.add(primary)
+            if extra_day is not None:
+                tokens.add(f"--{month:02d}-{extra_day:02d}")
         if year:
             tokens.add(year)
             primary = primary or year
@@ -314,21 +330,25 @@ def _date_mentions(text: str) -> list[_DateMention]:
             if day is not None:
                 primary = f"{year}-{month:02d}-{day:02d}"
                 tokens.add(primary)
+            if extra_day is not None:
+                tokens.add(f"{year}-{month:02d}-{extra_day:02d}")
         if primary:
-            mentions.append(_DateMention(raw, frozenset(tokens), primary))
+            mentions.append(
+                _DateMention(m.group(0).strip(), frozenset(tokens), primary, m.start(), m.end())
+            )
 
-    def _period(raw: str, year: str | None, letter: str, index: str) -> None:
+    def _period(m: re.Match[str], year: str | None, letter: str, index: str) -> None:
         bare = f"{letter}{index}"
         tokens = {bare}
         primary = bare
         if year:
             primary = f"{year}-{letter}{index}"
             tokens.update({primary, year})
-        mentions.append(_DateMention(raw, frozenset(tokens), primary))
+        mentions.append(_DateMention(m.group(0), frozenset(tokens), primary, m.start(), m.end()))
 
     for m in _DATE_ISO_RE.finditer(text):
         _calendar(
-            m.group(0),
+            m,
             m.group("year"),
             int(m.group("month")),
             int(m.group("day")) if m.group("day") else None,
@@ -336,28 +356,25 @@ def _date_mentions(text: str) -> list[_DateMention]:
     for m in _DATE_NUMERIC_RE.finditer(text):
         month = int(m.group("month"))
         if 1 <= month <= 12:
-            _calendar(m.group(0), m.group("year"), month, int(m.group("day")))
+            _calendar(m, m.group("year"), month, int(m.group("day")))
     for m in _DATE_TEXT_RE.finditer(text):
         named_month = _MONTH_INDEX.get(m.group("month"))
         if named_month is None:
             continue
-        day = int(m.group("day")) if m.group("day") else None
-        _calendar(
-            m.group(0).strip(),
-            m.group("year"),
-            named_month,
-            day if day and 1 <= day <= 31 else None,
-        )
+        days = [
+            int(d) if d and 1 <= int(d) <= 31 else None for d in (m.group("day"), m.group("day0"))
+        ]
+        _calendar(m, m.group("year"), named_month, days[0], days[1])
 
     # Çeyrek ve yarıyıl: aya değil döneme çözülür.
     for m in _QUARTER_ISO_RE.finditer(text):
-        _period(m.group(0), m.group("year"), "Q", m.group("q"))
+        _period(m, m.group("year"), "Q", m.group("q"))
     for m in _HALF_ISO_RE.finditer(text):
-        _period(m.group(0), m.group("year"), "H", m.group("h"))
+        _period(m, m.group("year"), "H", m.group("h"))
     for m in _QUARTER_TR_RE.finditer(text):
         # "ilk çeyrek" yıl taşımaz; kanıttaki "2026-Q1" de bare "Q1"
         # belirtecini üretir, o yüzden yılsız ifade kanıt dışı sayılmaz.
-        _period(m.group(0), None, "Q", str(_ORDINAL_TR[m.group("ord")]))
+        _period(m, None, "Q", str(_ORDINAL_TR[m.group("ord")]))
 
     return mentions
 
@@ -414,10 +431,12 @@ def build_context(
     denetimi anlamsız kılar: model göremediği bir kaynağa dayanamaz.
     """
     parts = [t for t in texts if t]
-    haystack = fold_text(" \n ".join(parts))
+    # Ayırıcı katlamadan sağ çıkan bir im olmalı: satır sonu boşluğa döner ve
+    # bir iddianın sonu ile diğerinin başı tek bir alıntı gibi okunurdu.
+    haystack = fold_text(" ¦ ".join(parts))
 
     numbers: set[Decimal] = set()
-    for _token, values in _number_candidates(haystack):
+    for _token, values, _at in _number_candidates(haystack):
         numbers |= values
 
     dates: set[str] = _date_tokens(haystack)
@@ -429,7 +448,9 @@ def build_context(
             continue
         raw = value.get("value")
         if isinstance(raw, int | float | str):
-            parsed = _decimal(str(raw))
+            # Birimdeki çarpan ("milyar TL") değerin parçasıdır.
+            number, _unit = canonical_quantity(raw, value.get("unit"))
+            parsed = _decimal(number)
             if parsed is not None:
                 numbers.add(parsed)
         dates |= _period_tokens(str(value.get("period") or ""))
@@ -458,7 +479,7 @@ def check(draft_text: str, context: GroundingContext) -> GroundingReport:
 
     # --- sayılar
     numbers = _number_candidates(folded)
-    for token, values in numbers:
+    for token, values, at in numbers:
         if values & context.numbers:
             continue
         # Yalın yıl ("2026") hiçbir tarih kalıbına uymaz ama kanıtta bir
@@ -469,15 +490,17 @@ def check(draft_text: str, context: GroundingContext) -> GroundingReport:
         # Bir tarihin parçası olan sayı (gün/ay/yıl) ayrıca sayı olarak
         # cezalandırılmaz — tarih yolunda zaten denetlendi. Yalnızca
         # KANITTA KARŞILIĞI BULUNAN tarihler bu muafiyeti verir.
-        if any(token in m.raw for m in grounded_dates):
+        if any(m.start <= at < m.end for m in grounded_dates):
             continue
         issues.append(GroundingIssue("number", token, _snippet(folded, token)))
 
     # --- alıntılar (ham metinden: katlama tırnakları siler)
     quotes = _quotes_in(draft_text)
     for quote in quotes:
-        folded_quote = fold_text(quote)
-        if folded_quote not in context.haystack:
+        folded_quote = fold_text(quote).strip(" .,;:!?…")
+        # Sözcük sınırı aranır: "faiz art" kanıttaki "faiz artışı durdu"
+        # içinden kesilmiş bir parçadır, alıntı değil.
+        if not re.search(rf"(?<!\w){re.escape(folded_quote)}(?!\w)", context.haystack):
             issues.append(GroundingIssue("quote", quote[:120], _snippet(folded, folded_quote[:40])))
 
     return GroundingReport(

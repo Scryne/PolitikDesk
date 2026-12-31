@@ -79,8 +79,8 @@ def test_get_event_blindspot_endpoint():
         "event": {"id": 3, "title": "Bütçe Dengesi Raporu"},
         "claims": [],
         "articles": [
-            {"source_name": "hazine", "tier": "T1", "slug": "hazine"},
-            {"source_name": "bloomberght", "tier": "T2", "slug": "bloomberght"},
+            {"source_name": "Hazine", "tier": 1, "source_slug": "hazine"},
+            {"source_name": "BloombergHT", "tier": 3, "source_slug": "bloomberght"},
         ],
     }
 

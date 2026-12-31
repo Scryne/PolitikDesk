@@ -33,6 +33,7 @@ from zoneinfo import ZoneInfo
 from politikdesk.config import get_settings
 from politikdesk.db import connection, fetch_one
 from politikdesk.observability import get_logger
+from politikdesk.turkce import short_datetime
 
 log = get_logger(__name__)
 
@@ -144,8 +145,14 @@ class BriefingContent:
         }
 
 
-def _select_events(cur: Any, since: datetime, limit: int) -> list[BriefingEvent]:
-    """Salience sıralı olaylar + kaynak çeşitliliği kırılımı."""
+def _select_events(
+    cur: Any, since: datetime | None, limit: int, only: list[int] | None = None
+) -> list[BriefingEvent]:
+    """Salience sıralı olaylar + kaynak çeşitliliği kırılımı.
+
+    `only`: üretilmiş bir brifingin olayları; pencere ve sıra o günkü
+    seçimden gelir.
+    """
     cur.execute(
         """
         SELECT e.id, e.title, e.salience_score, e.status, e.article_count,
@@ -155,12 +162,13 @@ def _select_events(cur: Any, since: datetime, limit: int) -> list[BriefingEvent]
                  WHERE a.event_id = e.id) AS independence_groups
         FROM events e
         WHERE e.merged_into_id IS NULL
-          AND e.last_update_at >= %s
+          AND (%s::timestamptz IS NULL OR e.last_update_at >= %s)
+          AND (%s::bigint[] IS NULL OR e.id = ANY(%s))
           AND COALESCE(e.review_flag, '') <> 'rejected'
-        ORDER BY e.salience_score DESC NULLS LAST, e.last_update_at DESC
+        ORDER BY array_position(%s::bigint[], e.id), e.salience_score DESC NULLS LAST, e.last_update_at DESC
         LIMIT %s
         """,
-        (since, limit),
+        (since, since, only, only, only, limit),
     )
     events = [
         BriefingEvent(
@@ -203,26 +211,34 @@ def _select_events(cur: Any, since: datetime, limit: int) -> list[BriefingEvent]
     return events
 
 
-def _select_upcoming(cur: Any, hours: int = 48) -> list[dict[str, Any]]:
-    """Beklenen gelişmeler (Spec §9.5 — MVP'nin gizli kozu)."""
+def _select_upcoming(
+    cur: Any, hours: int = 48, at: datetime | None = None
+) -> list[dict[str, Any]]:
+    """Beklenen gelişmeler (Spec §9.5 — MVP'nin gizli kozu).
+
+    `at`: geçmiş bir brifing için üretim anı. O gün beklenen kayıt bugün
+    "gerçekleşti" olabilir; geçmişe bakarken durum süzülmez.
+    """
     cur.execute(
         """
         SELECT se.id, se.title, se.expected_at, s.name AS source_name
         FROM scheduled_events se
         LEFT JOIN sources s ON s.id = se.source_id
-        WHERE se.status = 'pending'
-          AND se.expected_at BETWEEN now() AND now() + make_interval(hours => %s)
+        WHERE (se.status = 'pending' OR (%s::timestamptz IS NOT NULL
+                                         AND se.status <> 'cancelled'))
+          AND se.expected_at BETWEEN COALESCE(%s, now())
+                                 AND COALESCE(%s, now()) + make_interval(hours => %s)
         ORDER BY se.expected_at
         LIMIT 8
         """,
-        (hours,),
+        (at, at, at, hours),
     )
     return [
         {
             "id": r["id"],
             "title": r["title"],
             "expected_at": r["expected_at"].isoformat() if r["expected_at"] else None,
-            "expected_label": (f"{r['expected_at']:%d %b %H:%M}" if r["expected_at"] else "—"),
+            "expected_label": short_datetime(r["expected_at"]) if r["expected_at"] else "—",
             "source_name": r["source_name"],
         }
         for r in cur.fetchall()
@@ -287,7 +303,8 @@ def build_content(
         # brifing göndermek, brifing göndermemekten kötüdür (açılma
         # oranını düşürür ve güveni aşındırır).
         if len(events) < settings.briefing_min_events:
-            events = _select_events(cur, now - timedelta(hours=72), settings.briefing_max_events)
+            since = now - timedelta(hours=72)
+            events = _select_events(cur, since, settings.briefing_max_events)
 
         upcoming = _select_upcoming(cur)
         unverified = _select_unverified(cur, [e.event_id for e in events])
@@ -299,6 +316,27 @@ def build_content(
         upcoming=upcoming,
         unverified=unverified,
         window_start=since,
+    )
+
+
+def content_of(record: dict[str, Any]) -> BriefingContent:
+    """Üretilmiş bir brifingin içeriğini KENDİ olaylarıyla yeniden kurar.
+
+    `build_content(on=geçmiş gün)` yalnızca tarihi değiştirir, olayları
+    bugünün penceresinden seçer: eski güne bugünün haberleri yazılırdı.
+    İddia durumları güncel hâlleriyle okunur.
+    """
+    event_ids = list(record["event_ids"] or [])
+    with connection() as conn, conn.cursor() as cur:
+        events = _select_events(cur, None, max(len(event_ids), 1), event_ids)
+        upcoming = _select_upcoming(cur, at=record["generated_at"])
+        unverified = _select_unverified(cur, event_ids)
+    return BriefingContent(
+        briefing_date=record["briefing_date"],
+        slot=record["slot"],
+        events=events,
+        upcoming=upcoming,
+        unverified=unverified,
     )
 
 

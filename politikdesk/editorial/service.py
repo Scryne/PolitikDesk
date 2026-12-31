@@ -24,9 +24,16 @@ from typing import Any
 
 from politikdesk import audit
 from politikdesk.editorial import repository
-from politikdesk.editorial.checker import run_checks
-from politikdesk.editorial.generator import ANGLES, GeneratedDraft, generate_draft
+from politikdesk.editorial.checker import CheckReport, run_checks
+from politikdesk.editorial.generator import (
+    ANGLES,
+    GeneratedDraft,
+    evidence_context,
+    generate_draft,
+)
+from politikdesk.editorial.grounding_check import check as grounding_check
 from politikdesk.editorial.guards import (
+    CheckBlocked,
     GenerationBlocked,
     GroundingBlocked,
     generation_block_reason,
@@ -185,8 +192,10 @@ def generate_for_event(
             angle=angle,
             body=draft.body,
             cited_claim_ids=list(draft.cited_claim_ids),
-            grounding_result=draft.grounding.as_dict(),
-            is_grounded=draft.is_grounded,
+            # Uydurma iddia kimliği ya da atıfsız gövde de dayanaksızlıktır:
+            # metindeki sayılar tutsa bile taslak kullanılabilir sayılmaz.
+            grounding_result={**draft.grounding.as_dict(), "problems": list(draft.problems)},
+            is_grounded=draft.is_usable,
             check_result=check_report.as_dict(),
             model=draft.model,
             prompt_version=draft.prompt_version,
@@ -208,7 +217,7 @@ def generate_for_event(
                 "model": draft.model,
                 "prompt_version": draft.prompt_version,
                 "cited_claim_ids": list(draft.cited_claim_ids),
-                "is_grounded": draft.is_grounded,
+                "is_grounded": draft.is_usable,
                 "is_blocking": check_report.as_dict().get("is_blocking", False),
             },
         )
@@ -256,12 +265,85 @@ def generate_all_angles(
 
 
 # ----------------------------------------------------------------- aksiyon
-def apply_action(*, draft_id: int, action: str, final_body: str | None = None) -> dict[str, Any]:
+def _review_text(draft: dict[str, Any], text: str) -> dict[str, Any]:
+    """Kullanıcının değiştirdiği metni üretimle aynı kanıta karşı denetler."""
+    claims = repository.load_claims_for_generation(draft["event_id"])
+    grounding = grounding_check(text, evidence_context(claims))
+    report: CheckReport = run_checks(
+        GeneratedDraft(
+            angle=draft["angle"],
+            body=text,
+            cited_claim_ids=tuple(draft.get("cited_claim_ids") or ()),
+            commentary_sentences=(),
+            unresolved=(),
+            grounding=grounding,
+            model=str(draft.get("model") or ""),
+            prompt_version=str(draft.get("prompt_version") or ""),
+        ),
+        claims,
+        prior_context=_prior_context(draft["event_id"]),
+        grounding=grounding,
+        profile=load_profile(draft["user_id"]),
+    )
+    return {
+        "is_grounded": grounding.ok,
+        "grounding_result": grounding.as_dict(),
+        "check_result": report.as_dict(),
+    }
+
+
+def effective_review(draft: dict[str, Any]) -> dict[str, Any]:
+    """YAYINA GİDECEK metnin denetimi.
+
+    Metin değişmemişse üretimin denetimidir. Değişmişse düzenlenen metnin
+    kendi denetimi; saklanmamışsa (0027'den eski kayıt) şimdi hesaplanır.
+    """
+    final = draft.get("final_body")
+    if not final or final == draft["body"]:
+        return {
+            "is_grounded": bool(draft.get("is_grounded", True)),
+            "grounding_result": draft.get("grounding_result") or {},
+            "check_result": draft.get("check_result") or {},
+        }
+    if draft.get("final_is_grounded") is None:
+        return _review_text(draft, final)
+    return {
+        "is_grounded": bool(draft["final_is_grounded"]),
+        "grounding_result": draft.get("final_grounding_result") or {},
+        "check_result": draft.get("final_check_result") or {},
+    }
+
+
+def _require_publishable(
+    draft_id: int, review: dict[str, Any], *, override: bool, verb: str
+) -> None:
+    if not review["is_grounded"]:
+        issues = [i.get("token") for i in review["grounding_result"].get("issues", [])][:5]
+        raise GroundingBlocked(
+            f"Taslak #{draft_id} grounding denetiminden geçmediği için {verb}."
+            + (f" Kanıtta bulunmayan: {', '.join(map(str, issues))}." if issues else ""),
+            details={"draft_id": draft_id, "is_grounded": False, "issues": issues},
+        )
+    if review["check_result"].get("is_blocking") and not override:
+        raise CheckBlocked(
+            f"Taslak #{draft_id} kanıta bağlanamayan sayısal iddia içeriyor. "
+            "Devam etmek için onay kutusunu işaretle.",
+            details={"draft_id": draft_id},
+        )
+
+
+def apply_action(
+    *, draft_id: int, action: str, final_body: str | None = None, override: bool = False
+) -> dict[str, Any]:
     """Kullanıcı aksiyonunu kaydeder ve `edit_distance`'ı hesaplar (F3-14).
 
-    `edit_distance` yalnızca `edited` aksiyonunda anlamlıdır. `accepted`
-    için 0 yazılır (metin değişmedi), diğerlerinde NULL kalır: reddedilen
-    bir taslağın düzenleme mesafesi "0" değil, "yok"tur.
+    `edit_distance` yalnızca `edited` ve `accepted` aksiyonlarında
+    anlamlıdır; diğerlerinde NULL kalır: reddedilen bir taslağın düzenleme
+    mesafesi "0" değil, "yok"tur.
+
+    Değiştirilmiş metin yeniden denetlenir. `edited` her hâlde kaydedilir
+    (kullanıcının emeği atılmaz) ama denetimden geçmeyen metin kabul
+    edilemez ve yayın köprüsüne çıkmaz.
     """
     if action not in USER_ACTIONS:
         raise ValueError(f"Bilinmeyen aksiyon: {action!r}. Seçenekler: {list(USER_ACTIONS)}")
@@ -270,28 +352,31 @@ def apply_action(*, draft_id: int, action: str, final_body: str | None = None) -
     if draft is None:
         raise LookupError(f"Taslak yok: {draft_id}")
 
-    if action == "accepted" and not draft.get("is_grounded", True):
-        raise GroundingBlocked(
-            f"Taslak #{draft_id} grounding denetiminden geçmediği için doğrudan kabul edilemez.",
-            details={"draft_id": draft_id, "is_grounded": False},
-        )
-
     distance: float | None = None
     stored_body: str | None = None
+    review: dict[str, Any] | None = None
 
-    if action == "accepted":
-        stored_body = final_body or draft["body"]
-        if final_body and final_body != draft["body"]:
-            distance = normalized_edit_distance(draft["body"], final_body)
-        else:
-            distance = 0.0
-    elif action == "edited":
-        if not final_body:
+    if action in ("accepted", "edited"):
+        if action == "edited" and not (final_body or "").strip():
             raise ValueError("'edited' aksiyonu düzenlenmiş metni gerektirir.")
-        stored_body = final_body
-        distance = normalized_edit_distance(draft["body"], final_body)
+        stored_body = final_body if (final_body or "").strip() else draft["body"]
+        assert stored_body is not None
+        distance = normalized_edit_distance(draft["body"], stored_body)
+        if stored_body != draft["body"]:
+            review = _review_text(draft, stored_body)
+        if action == "accepted":
+            _require_publishable(
+                draft_id,
+                review or effective_review({**draft, "final_body": None}),
+                override=override,
+                verb="kabul edilemez",
+            )
 
     row = repository.record_action(draft_id, action, stored_body, distance)
+    if review is not None:
+        repository.store_final_review(draft_id, **review)
+    if override and action in ("accepted", "edited"):
+        repository.record_override(draft_id, draft["user_id"])
 
     # Arşiv kütüğü ve denetim manifestosu oluşturulup kalıcılaştırılır (Spec §14.4)
     if action in ("accepted", "edited"):
@@ -299,8 +384,8 @@ def apply_action(*, draft_id: int, action: str, final_body: str | None = None) -
             from politikdesk.editorial.archive import persist_draft_archive
 
             persist_draft_archive(draft_id, stored_body)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("draft_archive_persist_failed", draft_id=draft_id, error=str(exc))
+        except Exception as exc:  # noqa: BLE001 — kabul, kütük yazılamasa da geçerlidir
+            log.error("draft_archive_persist_failed", draft_id=draft_id, error=str(exc))
 
     # Ham iz metriğe de yazılır: `drafts` tablosu silinse bile ölçüm
     # geçmişi `metrics` tablosunda durur (Spec §13.3).
@@ -315,10 +400,14 @@ def apply_action(*, draft_id: int, action: str, final_body: str | None = None) -
         )
 
     log.info("draft_action", draft_id=draft_id, action=action, edit_distance=distance)
-    return {**row, "edit_distance": distance}
+    return {
+        **row,
+        "edit_distance": distance,
+        "is_grounded": review["is_grounded"] if review else bool(draft.get("is_grounded", True)),
+    }
 
 
-def publish_payload(draft_id: int) -> dict[str, Any]:
+def publish_payload(draft_id: int, *, override: bool = False) -> dict[str, Any]:
     """Yayın köprüsü için metin ve X Web Intent adresi (F3-15).
 
     ⛔ **Otomatik gönderim yok.** Burada üretilen tek şey, kullanıcının
@@ -332,11 +421,12 @@ def publish_payload(draft_id: int) -> dict[str, Any]:
     if draft is None:
         raise LookupError(f"Taslak yok: {draft_id}")
 
-    if not draft.get("is_grounded", True):
-        raise GroundingBlocked(
-            f"Taslak #{draft_id} grounding denetiminden geçmediği için yayınlanamaz.",
-            details={"draft_id": draft_id, "is_grounded": False},
-        )
+    _require_publishable(
+        draft_id,
+        effective_review(draft),
+        override=override or draft.get("override_at") is not None,
+        verb="yayınlanamaz",
+    )
 
     text = draft.get("final_body") or draft["body"]
     return {

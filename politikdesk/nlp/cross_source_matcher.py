@@ -10,7 +10,22 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from politikdesk.nlp.claims import ExtractedClaim, fold_text
+from politikdesk.nlp.claims import ExtractedClaim, canonical_quantity
+from politikdesk.nlp.claims import fold_text as _fold_text
+from politikdesk.nlp.speaker import extract_speaker
+
+
+def fold_text(text: str) -> str:
+    """Eşleştirme katlaması: `fold_text` + noktasız ı → i.
+
+    `nlp.claims.fold_text` ı harfini korur; aşağıdaki sözlükler ise
+    aksansız yazılmıştır. İkisi arasındaki fark, "artmadı" / "olmadı" gibi
+    olumsuzlukların ve "Merkez Bankası" takma adının gerçek Türkçe metinde
+    HİÇ eşleşmemesine yol açıyordu (testler aksansız yazıldığı için
+    görünmüyordu): "ihracat arttı" ile "ihracat artmadı" aynı iddia
+    sayılabiliyordu.
+    """
+    return _fold_text(text).replace("ı", "i")
 
 TURKISH_STOPWORDS: frozenset[str] = frozenset(
     {
@@ -166,6 +181,10 @@ def _has_negation(text: str) -> bool:
     return any(t.endswith(("madi", "medi", "maz", "mez")) for t in tokens)
 
 
+def _numbers_in(text: str) -> set[str]:
+    return {m.strip(".,") for m in re.findall(r"\d[\d.,]*", text)}
+
+
 def jaccard_similarity(set_a: set[str], set_b: set[str]) -> float:
     if not set_a or not set_b:
         return 0.0
@@ -187,15 +206,28 @@ def are_claims_equivalent(c1: ExtractedClaim, c2: ExtractedClaim) -> bool:
             return False
         return (
             v1.get("metric") == v2.get("metric")
-            and v1.get("value") == v2.get("value")
             and v1.get("period") == v2.get("period")
+            and canonical_quantity(v1.get("value"), v1.get("unit"))
+            == canonical_quantity(v2.get("value"), v2.get("unit"))
         )
 
     # 2. Olumsuzluk tutarlılığı
     if _has_negation(c1.claim_text) != _has_negation(c2.claim_text):
         return False
 
-    # 3. İçerik sözcükleri benzerliği
+    # 3. Farklı sayı ya da farklı konuşan = farklı iddia. Sözcük benzerliği
+    #    bunu göremez: "asgari ücret 28.000 TL oldu" ile "… 30.000 TL oldu"
+    #    neredeyse aynı kümedir ama birbirini DOĞRULAMAZ, çeler.
+    numbers1, numbers2 = _numbers_in(c1.claim_text), _numbers_in(c2.claim_text)
+    if numbers1 and numbers2 and not (numbers1 <= numbers2 or numbers2 <= numbers1):
+        return False
+    if c1.claim_type in ("attribution", "prediction"):
+        speaker1 = extract_speaker(c1.claim_text)
+        speaker2 = extract_speaker(c2.claim_text)
+        if speaker1 and speaker2 and fold_text(speaker1) != fold_text(speaker2):
+            return False
+
+    # 4. İçerik sözcükleri benzerliği
     tokens1 = _extract_content_tokens(c1.claim_text)
     tokens2 = _extract_content_tokens(c2.claim_text)
 

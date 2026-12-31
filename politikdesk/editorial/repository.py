@@ -162,7 +162,8 @@ def list_drafts(event_id: int, limit: int = 20) -> list[dict[str, Any]]:
     with connection() as conn, conn.cursor() as cur:
         cur.execute(
             """
-            SELECT id, angle, body, cited_claim_ids, is_grounded, grounding_result,
+            SELECT id, angle, body, cited_claim_ids,
+                   COALESCE(final_is_grounded, is_grounded) AS is_grounded, grounding_result,
                    check_result, user_action, final_body, edit_distance,
                    model, prompt_version, created_at, action_at
             FROM drafts WHERE event_id = %s
@@ -183,6 +184,46 @@ def store_check_result(draft_id: int, check_result: dict[str, Any]) -> None:
         conn.commit()
 
 
+def store_final_review(
+    draft_id: int,
+    *,
+    is_grounded: bool,
+    grounding_result: dict[str, Any],
+    check_result: dict[str, Any],
+) -> None:
+    """Düzenlenmiş metnin denetimini yazar; üretilen metnin kaydına dokunmaz."""
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE drafts
+            SET final_is_grounded = %s, final_grounding_result = %s::jsonb,
+                final_check_result = %s::jsonb
+            WHERE id = %s
+            """,
+            (
+                is_grounded,
+                json.dumps(grounding_result, ensure_ascii=False),
+                json.dumps(check_result, ensure_ascii=False),
+                draft_id,
+            ),
+        )
+        conn.commit()
+
+
+def record_override(draft_id: int, user_id: int) -> None:
+    """Engelleyici kontrole rağmen verilen açık onayı kaydeder (Spec §14.4)."""
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute("UPDATE drafts SET override_at = now() WHERE id = %s", (draft_id,))
+        cur.execute(
+            """
+            INSERT INTO audit_log (actor, action, target, payload)
+            VALUES (%s, 'draft_action', %s, '{"action": "override_blocking"}'::jsonb)
+            """,
+            (f"user:{user_id}", f"drafts/{draft_id}"),
+        )
+        conn.commit()
+
+
 def record_action(
     draft_id: int, action: str, final_body: str | None, edit_distance: float | None
 ) -> dict[str, Any]:
@@ -195,7 +236,9 @@ def record_action(
         cur.execute(
             """
             UPDATE drafts
-            SET user_action = %s, final_body = %s, edit_distance = %s, action_at = now()
+            SET user_action = %s, final_body = %s, edit_distance = %s, action_at = now(),
+                final_is_grounded = NULL, final_grounding_result = NULL,
+                final_check_result = NULL, override_at = NULL
             WHERE id = %s
             RETURNING id, event_id, user_id, angle, user_action, edit_distance
             """,

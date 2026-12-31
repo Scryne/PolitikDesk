@@ -28,7 +28,12 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from politikdesk.config import get_settings
-from politikdesk.editorial.grounding_check import GroundingReport, build_context, check
+from politikdesk.editorial.grounding_check import (
+    GroundingContext,
+    GroundingReport,
+    build_context,
+    check,
+)
 from politikdesk.editorial.guards import ClaimForGeneration, require_generation_allowed
 from politikdesk.observability import get_logger
 
@@ -360,6 +365,7 @@ class GeneratedDraft:
             "prompt_version": self.prompt_version,
             "problems": list(self.problems),
             "is_usable": self.is_usable,
+            "is_grounded": self.is_usable,
         }
 
 
@@ -367,6 +373,27 @@ def _string_list(raw: Any, limit: int) -> tuple[str, ...]:
     if not isinstance(raw, list):
         return ()
     return tuple(str(item).strip() for item in raw[:limit] if str(item).strip())
+
+
+def _fit(text: str, limit: int) -> str:
+    """Uzun gövdeyi sözcük sınırında keser; "14.992" ortadan bölünüp "14.9" olmaz."""
+    if len(text) <= limit:
+        return text
+    head = text[: limit - 1]
+    cut = head.rfind(" ")
+    return (head[:cut] if cut > 0 else head).rstrip(" ,;:") + "…"
+
+
+def evidence_context(claims: Sequence[ClaimForGeneration]) -> GroundingContext:
+    """Bir metnin dayanabileceği kanıt evreni — üretim ve düzenleme aynısını kullanır."""
+    return build_context(
+        [
+            *(c.claim_text for c in claims),
+            *(str(e.get("quote_span") or "") for c in claims for e in c.evidence),
+            *(str(e.get("source_name") or "") for c in claims for e in c.evidence),
+        ],
+        normalized_values=[c.normalized_value for c in claims if c.normalized_value],
+    )
 
 
 def _validate_output(data: dict[str, Any], allowed_ids: set[int]) -> list[str]:
@@ -433,7 +460,7 @@ def generate_draft(
     allowed_ids = {c.claim_id for c in claims}
     problems = _validate_output(data, allowed_ids)
 
-    body = str(data.get("body") or "").strip()[:max_chars]
+    body = _fit(str(data.get("body") or "").strip(), max_chars)
     cited = tuple(
         sorted(
             {int(i) for i in (data.get("cited_claim_ids") or []) if isinstance(i, int)}
@@ -444,14 +471,7 @@ def generate_draft(
     # Grounding evreni, modele GERÇEKTEN verilen kanıt setidir.
     grounding = check(
         body,
-        build_context(
-            [
-                *(c.claim_text for c in claims),
-                *(str(e.get("quote_span") or "") for c in claims for e in c.evidence),
-                *(str(e.get("source_name") or "") for c in claims for e in c.evidence),
-            ],
-            normalized_values=[c.normalized_value for c in claims if c.normalized_value],
-        ),
+        evidence_context(claims),
     )
 
     draft = GeneratedDraft(
