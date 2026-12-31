@@ -259,7 +259,7 @@ services:
       # brifingi" Türkiye'de 11:00'e düşerdi.
       TZ: ${TZ:-Europe/Istanbul}
       PD_TWITTER_BRIDGE_URL: http://rsshub:1200
-      PD_TWITTER_INGESTION_ENABLED: ${PD_TWITTER_INGESTION_ENABLED:-false}
+      PD_TWITTER_INGESTION_ENABLED: ${PD_TWITTER_INGESTION_ENABLED:-true}
     env_file:
       - path: .env
         required: false

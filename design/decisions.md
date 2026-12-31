@@ -828,3 +828,13 @@ göre. Olay sayfasında iddia türü İngilizce enum yerine `TYPE_LABELS` (sayı
 
 **Giriş sayfası** `data-theme="dark"` sabitiyle her zaman koyuydu ve farklı bir logo taşıyordu;
 sistem temasını izliyor, marka işareti kenar çubuğuyla aynı.
+
+## 2026-12-31 · denetim turu · işlev düzeltmeleri
+
+Yeni görsel yön açılmadı; `DESIGN.md` değişmedi. Eklenen parçalar mevcut token'larla çizildi:
+
+- **Soru penceresi (`.ask`)**: onay ve kısa not tarayıcının `confirm/prompt` kutusu yerine `<dialog>`.
+- **İlişki grafı araçları**: ilişki süzgeci, yakınlaştırma, düğüm ayrıntısı ve boş hal.
+- **Gündem "devamı"**: ilk sayfadan sonrasına ulaşan düğme.
+- **Mobil menü**: kapalıyken `visibility:hidden`; klavye odağı görünmeyen bağlantılara gitmiyor.
+- **Açık:** 390 px'te taslak ekranının gezinti izi üst çubuktan taşıyor; yön seçimiyle birlikte ele alınacak.

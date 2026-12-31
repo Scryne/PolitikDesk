@@ -128,6 +128,14 @@ def get_dlq_summary() -> dict[str, int]:
         }
 
 
+class QueueUnavailable(Exception):
+    """Kuyruğa (Redis) ulaşılamadı; görev beklemede kalır. `requeued`: o ana dek gönderilen."""
+
+    def __init__(self, requeued: int = 0):
+        super().__init__("Görev kuyruğuna ulaşılamıyor.")
+        self.requeued = requeued
+
+
 def requeue_dead_letter_task(entry_id: int) -> bool:
     """Bir görevi Celery kuyruğuna yeniden iletir ve durumunu günceller."""
     with connection() as conn, conn.cursor() as cur:
@@ -149,9 +157,15 @@ def requeue_dead_letter_task(entry_id: int) -> bool:
         kwargs = row["kwargs"] if isinstance(row["kwargs"], dict) else {}
 
         # Celery uygulaması üzerinden görevi asenkron yeniden tetikle
+        from kombu.exceptions import OperationalError
+
         from politikdesk.worker import app as celery_app
 
-        celery_app.send_task(task_name, args=args, kwargs=kwargs)
+        try:
+            celery_app.send_task(task_name, args=args, kwargs=kwargs)
+        except OperationalError as exc:
+            log.warning("dlq_requeue_broker_down", entry_id=entry_id, error=str(exc)[:200])
+            raise QueueUnavailable from exc
 
         cur.execute(
             """
@@ -190,6 +204,9 @@ def retry_all_pending(limit: int = 50) -> int:
     tasks = list_dead_letter_tasks(limit=limit, status="pending")
     requeued = 0
     for t in tasks:
-        if requeue_dead_letter_task(int(t["id"])):
-            requeued += 1
+        try:
+            if requeue_dead_letter_task(int(t["id"])):
+                requeued += 1
+        except QueueUnavailable as exc:
+            raise QueueUnavailable(requeued) from exc
     return requeued

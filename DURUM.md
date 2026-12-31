@@ -1,12 +1,12 @@
 # DURUM — PolitikDesk
 
-> Envanter, sertifika değil. Ölçüm tarihi: 2026-11-25 (önceki: 2026-11-16).
+> Envanter, sertifika değil. Ölçüm tarihi: 2026-12-31 (önceki: 2026-11-25).
 
 **Yayına hazır karnesi (2026-11-25):** Kod ✅ · Ürün ✅ (11-16'da taze veritabanıyla 101 kaynaktan brifinge uçtan uca; bu turda kod
 değişmedi) · Ön yüz ✅ (vitrin: siniyor) · Belge ✅ · Kapı ✅ · Dış: operasyonel kapılar (34 olay insan incelemesi, 7 günlük temiz
 pencere). **11-25 ölçümü:** pytest 2.715 (+1 atlanan; DB testleri yerel PG ile koştu), ruff, mypy 215 dosya, iki mimari kural
 (evidence → llm yasağı + korumanın canlı doğrulaması), pip-audit 0 açık; CI main yeşil, açık PR yok.
-**Takvim:** aktör kataloğu 2027-02-14'te 90 günü doldurur; AYM başkanı Aralık 2026'da değişir (katalog güncellemesi).
+**Takvim:** aktör kataloğu 2027-02-14'te 90 günü doldurur; AYM başkanı satırı 2026-12-31'de güncellendi.
 **v2 fikirleri:** (yok; bulunan buraya)
 
 **Tek cümle:** Uçtan uca çalışıyor. Taze bir veritabanıyla 101 kaynaklık yapılandırmadan 492 makale
@@ -25,6 +25,25 @@ toplandı, 336 olaya kümelendi, 28 olaydan 178 iddia çıkarıldı ve kanıta b
   gösterge serileri (6 seri, 1807 gözlem) → brifing.
 - **LLM:** `nvidia/nemotron-3-ultra-550b-a55b`, projenin kıyaslama betikleriyle seçildi
   (çıkarım 10/10, alıntı sadakati %100; taslak grounding 7/8). Önceki modeller NIM'den kalktı.
+
+## 2026-12-31 denetimi
+
+Bulgu listesi ve kararlar: `docs/denetim-2026-12-30.md` (101 madde).
+
+- **Testler:** 2.911 geçti, 1 atlandı (denetim öncesi 2.708 geçti, 6 düştü). ruff, mypy (216 dosya), mimari kural ve
+  pip-audit temiz.
+- **Tarayıcı:** 21 ekran, açık/koyu, 390/768/1280/1440 px: taşma 0, konsol hatası 0. Ekranlardaki düğmeler
+  tek tek basıldı; giriş, çıkış ve taslak üretimi (dört açı) sahte model ucuyla uçtan uca denendi.
+- **Güncelleme adımı:** `pd migrate` (0026–0029), sonra bir kez `python -m scripts.backfill_claim_signatures`.
+- **Davranış değişikliği:** `PD_API_TOKEN` doluysa `/metrics` de belirteç ister. Fiyatı bilinmeyen model çağrılmaz.
+  Önemi 60'ı geçen olay günde bir kez canlı bildirilir (`PD_LIVE_NOTIFICATIONS_ENABLED`).
+
+**Dışa bağlı, açık:**
+- `aa-politika` akışının son öğesi Nisan 2026, `gazeteduvar-politika` Kasım 2025: kaynaklar yayını durdurmuş görünüyor.
+- `gazetepencere` ve `politico-eu` 403, `sbb` zaman aşımı veriyor; `un-news` robots.txt ile kapalı.
+- TBMM kanun teklifi formu boş dönüyor; yalnız tutanaklar toplanıyor.
+- X gönderi kartları çekilmiyor: `publish.twitter.com` robots.txt `/oembed` ucunu yasaklıyor.
+- Telefonda taslak ekranının gezinti izi üst çubuktan taşıyor (görsel yön seçimiyle birlikte ele alınacak).
 
 ## 2026-11-16
 

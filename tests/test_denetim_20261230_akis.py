@@ -58,3 +58,40 @@ def test_in_app_briefing_preview_does_not_count_as_an_open() -> None:
 
     body = '<p>Metin</p><img src="http://x/briefing/open/abc.gif" width="1"><img src="/logo.png">'
     assert _without_open_pixel(body) == '<p>Metin</p><img src="/logo.png">'
+
+
+def test_broker_outage_keeps_the_failed_task_and_says_so(db_conn, monkeypatch) -> None:  # noqa: ANN001
+    """Redis düşükken "Yeniden dene" 500 veriyordu; görev beklemede kalmalı."""
+    from fastapi.testclient import TestClient
+    from kombu.exceptions import OperationalError
+
+    from politikdesk.api.main import app
+    from politikdesk.worker import app as celery_app
+
+    sent: list[str] = []
+
+    def send(name: str, **_kw: object) -> None:
+        if sent:
+            raise OperationalError("bağlantı yok")
+        sent.append(name)
+
+    monkeypatch.setattr(celery_app, "send_task", send)
+    with db_conn.cursor() as cur:
+        cur.execute("DELETE FROM dead_letter_tasks")
+        for i in range(2):
+            cur.execute(
+                "INSERT INTO dead_letter_tasks "
+                "(task_id, task_name, exception_type, exception_message, traceback) "
+                "VALUES (%s, 'deneme', 'E', 'e', 'iz')",
+                (f"dlq-{i}",),
+            )
+    db_conn.commit()
+    client = TestClient(app, headers={"Origin": "http://testserver"})
+    response = client.post("/admin/dlq/retry-all")
+    assert response.status_code == 503
+    assert "1 görev gönderildi" in response.json()["detail"]
+    with db_conn.cursor() as cur:
+        cur.execute("SELECT status FROM dead_letter_tasks ORDER BY status")
+        assert [r["status"] for r in cur.fetchall()] == ["pending", "retried"]
+        cur.execute("DELETE FROM dead_letter_tasks")
+    db_conn.commit()

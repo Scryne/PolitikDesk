@@ -780,9 +780,15 @@ def dlq_list_endpoint(
 @router.post("/dlq/{task_id}/retry")
 def dlq_retry_endpoint(task_id: int) -> dict[str, Any]:
     """Başarısız görevi Celery kuyruğuna yeniden iletir."""
-    from politikdesk.dlq import requeue_dead_letter_task
+    from politikdesk.dlq import QueueUnavailable, requeue_dead_letter_task
 
-    ok = requeue_dead_letter_task(task_id)
+    try:
+        ok = requeue_dead_letter_task(task_id)
+    except QueueUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Görev kuyruğuna (Redis) ulaşılamıyor. Görev beklemede kaldı.",
+        ) from exc
     if not ok:
         raise HTTPException(status_code=404, detail="Görev bulunamadı veya beklemede değil.")
     return {"status": "retried", "id": task_id}
@@ -802,7 +808,14 @@ def dlq_discard_endpoint(task_id: int) -> dict[str, Any]:
 @router.post("/dlq/retry-all")
 def dlq_retry_all_endpoint(limit: int = Query(default=50, ge=1, le=100)) -> dict[str, Any]:
     """Tüm bekleyen DLQ görevlerini topluca yeniden kuyruğa atar."""
-    from politikdesk.dlq import retry_all_pending
+    from politikdesk.dlq import QueueUnavailable, retry_all_pending
 
-    requeued = retry_all_pending(limit=limit)
+    try:
+        requeued = retry_all_pending(limit=limit)
+    except QueueUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Görev kuyruğuna (Redis) ulaşılamıyor. {exc.requeued} görev gönderildi, "
+            "kalanlar beklemede.",
+        ) from exc
     return {"status": "success", "requeued_count": requeued}

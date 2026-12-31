@@ -659,7 +659,7 @@ class HttpClient:
         circuit.check_or_raise()
 
         last_error: Exception | None = None
-        for attempt in range(self.max_retries):
+        for attempt in range(max(1, self.max_retries)):
             self._limiter.acquire(host)
             try:
                 req_kwargs: dict[str, Any] = {"data": data, "headers": headers}
