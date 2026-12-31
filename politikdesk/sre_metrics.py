@@ -40,9 +40,13 @@ class Alert:
 
 @dataclass(frozen=True)
 class QueueDepth:
+    """`readable=False`: sıfırlar ÖLÇÜM değil, okunamadığı için boş. Alarm motoru ve
+    ekran ikisini ayırır; Redis kapalıyken "kuyruk boş, her şey yolunda" denmez."""
+
     celery_default: int
     celery_llm: int
     total: int
+    readable: bool = True
 
 
 @dataclass(frozen=True)
@@ -51,6 +55,7 @@ class CircuitSummary:
     open_circuits: list[str]
     half_open_circuits: list[str]
     is_healthy: bool
+    readable: bool = True
 
 
 @dataclass(frozen=True)
@@ -60,6 +65,7 @@ class LLMBudgetStatus:
     spent_ratio: float
     is_exceeded: bool
     is_warning: bool
+    readable: bool = True
 
 
 @dataclass(frozen=True)
@@ -68,6 +74,7 @@ class BackupDRStatus:
     last_drill_hours: float | None
     backup_healthy: bool
     drill_healthy: bool
+    readable: bool = True
 
 
 @dataclass(frozen=True)
@@ -77,6 +84,7 @@ class PipelineSummary:
     red_count: int
     red_stages: list[str]
     amber_stages: list[str]
+    readable: bool = True
 
 
 @dataclass(frozen=True)
@@ -118,7 +126,7 @@ def get_queue_depths() -> QueueDepth:
     try:
         client = get_redis_client()
         if client is None:
-            return QueueDepth(celery_default=0, celery_llm=0, total=0)
+            return QueueDepth(celery_default=0, celery_llm=0, total=0, readable=False)
         default_len = int(client.llen("celery") or 0)
         llm_len = int(client.llen("llm") or 0)
         return QueueDepth(
@@ -127,8 +135,8 @@ def get_queue_depths() -> QueueDepth:
             total=default_len + llm_len,
         )
     except Exception as exc:  # noqa: BLE001
-        log.debug("queue_depth_read_failed", error=str(exc))
-        return QueueDepth(celery_default=0, celery_llm=0, total=0)
+        log.warning("queue_depth_read_failed", error=str(exc))
+        return QueueDepth(celery_default=0, celery_llm=0, total=0, readable=False)
 
 
 def get_circuit_summary() -> CircuitSummary:
@@ -146,12 +154,13 @@ def get_circuit_summary() -> CircuitSummary:
             is_healthy=len(open_list) == 0,
         )
     except Exception as exc:  # noqa: BLE001
-        log.debug("circuit_summary_read_failed", error=str(exc))
+        log.warning("circuit_summary_read_failed", error=str(exc))
         return CircuitSummary(
             total_circuits=0,
             open_circuits=[],
             half_open_circuits=[],
-            is_healthy=True,
+            is_healthy=False,
+            readable=False,
         )
 
 
@@ -172,13 +181,14 @@ def get_llm_budget_status() -> LLMBudgetStatus:
             is_warning=ratio >= 0.8,
         )
     except Exception as exc:  # noqa: BLE001
-        log.debug("llm_budget_status_read_failed", error=str(exc))
+        log.warning("llm_budget_status_read_failed", error=str(exc))
         return LLMBudgetStatus(
-            daily_budget_usd=10.0,
+            daily_budget_usd=float(get_settings().llm_daily_budget_usd),
             daily_spent_usd=0.0,
             spent_ratio=0.0,
             is_exceeded=False,
             is_warning=False,
+            readable=False,
         )
 
 
@@ -194,8 +204,10 @@ def get_backup_dr_status() -> BackupDRStatus:
         b_age = backup_rep.oldest_hours if backup_rep else None
         d_age = drill_rep.oldest_hours if drill_rep else None
 
-        b_ok = backup_rep.status == "green" if backup_rep else True
-        d_ok = drill_rep.status == "green" if drill_rep else True
+        # `amber` eşiğin YARISI demektir (18 saatlik yedek): takip edilir ama
+        # "gecikti" değildir. Hiç kayıt yoksa (`oldest_hours is None`) sağlıklı sayılmaz.
+        b_ok = backup_rep is not None and backup_rep.status != "red" and b_age is not None
+        d_ok = drill_rep is not None and drill_rep.status != "red" and d_age is not None
 
         return BackupDRStatus(
             last_backup_hours=b_age,
@@ -204,12 +216,13 @@ def get_backup_dr_status() -> BackupDRStatus:
             drill_healthy=d_ok,
         )
     except Exception as exc:  # noqa: BLE001
-        log.debug("backup_dr_status_read_failed", error=str(exc))
+        log.warning("backup_dr_status_read_failed", error=str(exc))
         return BackupDRStatus(
             last_backup_hours=None,
             last_drill_hours=None,
-            backup_healthy=True,
-            drill_healthy=True,
+            backup_healthy=False,
+            drill_healthy=False,
+            readable=False,
         )
 
 
@@ -233,13 +246,14 @@ def get_pipeline_summary() -> PipelineSummary:
             amber_stages=amber_keys,
         )
     except Exception as exc:  # noqa: BLE001
-        log.debug("pipeline_summary_read_failed", error=str(exc))
+        log.warning("pipeline_summary_read_failed", error=str(exc))
         return PipelineSummary(
             green_count=0,
             amber_count=0,
             red_count=0,
             red_stages=[],
             amber_stages=[],
+            readable=False,
         )
 
 
@@ -301,6 +315,29 @@ def get_beat_schedule_summary() -> list[dict[str, Any]]:
 def evaluate_alert_rules(snapshot: SRESnapshot) -> list[Alert]:
     """Anlık metrik görüntüsünü eyleme dönük kural motorundan geçirir."""
     alerts: list[Alert] = []
+
+    # 0. Okunamayan gösterge sağlıklı gösterge değildir.
+    unreadable = [
+        label
+        for label, part in (
+            ("boru hattı", snapshot.pipeline),
+            ("görev kuyrukları", snapshot.queues),
+            ("devre kesiciler", snapshot.circuits),
+            ("LLM bütçesi", snapshot.llm_budget),
+            ("yedekleme", snapshot.backup_dr),
+        )
+        if not part.readable
+    ]
+    if unreadable:
+        alerts.append(
+            Alert(
+                severity="CRITICAL",
+                title="Sistem Göstergeleri Okunamıyor",
+                detail=f"Şu bölümlerin durumu bilinmiyor: {', '.join(unreadable)}.",
+                action="PostgreSQL ve Redis erişimini denetleyin: `/health/ready`",
+                source="telemetry",
+            )
+        )
 
     # 1. Pipeline Alarm Kuralları
     if snapshot.pipeline.red_count >= 2:
@@ -411,28 +448,32 @@ def evaluate_alert_rules(snapshot: SRESnapshot) -> list[Alert]:
         )
 
     # 5. Yedekleme ve DR Kuralları
-    if not snapshot.backup_dr.backup_healthy:
+    backup = snapshot.backup_dr
+    if backup.readable and not backup.backup_healthy:
         alerts.append(
             Alert(
                 severity="CRITICAL",
                 title="Yedekleme Gecikti / Eksik",
                 detail=(
-                    f"Son başarılı yedek {snapshot.backup_dr.last_backup_hours or 'N/A'} "
-                    "saattir alınmadı (eşik: 36 sa)."
+                    f"Son başarılı yedek {backup.last_backup_hours} saat önce alındı (eşik: 36 sa)."
+                    if backup.last_backup_hours is not None
+                    else "Kayıtlı başarılı yedek yok (eşik: 36 sa)."
                 ),
                 action="Manuel yedek alın: `python -m scripts.backup create`",
                 source="backup",
             )
         )
 
-    if not snapshot.backup_dr.drill_healthy:
+    if backup.readable and not backup.drill_healthy:
         alerts.append(
             Alert(
                 severity="WARNING",
                 title="Felaket Kurtarma (DR) Tatbikatı Zamanı Geçti",
                 detail=(
-                    f"Son DR tatbikatı {snapshot.backup_dr.last_drill_hours or 'N/A'} "
-                    "saattir yapılmadı (eşik: 168 sa / 7 gün)."
+                    f"Son DR tatbikatı {backup.last_drill_hours} saat önce yapıldı "
+                    "(eşik: 168 sa / 7 gün)."
+                    if backup.last_drill_hours is not None
+                    else "Kayıtlı DR tatbikatı yok (eşik: 168 sa / 7 gün)."
                 ),
                 action="Otomatik DR tatbikatı yürütün: `python -m scripts.backup drill`",
                 source="recovery_drill",

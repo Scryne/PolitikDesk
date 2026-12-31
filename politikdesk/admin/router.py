@@ -768,7 +768,7 @@ def dlq_discard_endpoint(task_id: int) -> dict[str, Any]:
 
     ok = discard_dead_letter_task(task_id)
     if not ok:
-        raise HTTPException(status_code=404, detail="Görev bulunamadı.")
+        raise HTTPException(status_code=404, detail="Görev bulunamadı veya beklemede değil.")
     return {"status": "discarded", "id": task_id}
 
 

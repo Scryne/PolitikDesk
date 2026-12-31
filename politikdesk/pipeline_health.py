@@ -206,9 +206,16 @@ STAGES: tuple[Stage, ...] = (
                         e.claims_attempted_at IS NULL
                      OR e.last_update_at > e.claims_attempted_at
                      OR (
-                          NOT EXISTS (SELECT 1 FROM claims c WHERE c.event_id = e.id)
-                          AND e.claims_attempt_count < %s
+                          e.claims_attempt_count < %s
+                          AND (
+                                NOT EXISTS (SELECT 1 FROM claims c WHERE c.event_id = e.id)
+                             OR (
+                                  e.articles_changed_at IS NOT NULL
+                                  AND e.claims_covered_at IS DISTINCT FROM e.articles_changed_at
+                                )
+                             )
                         )
+                     OR e.articles_changed_at > e.claims_attempted_at
                   )
             )
             SELECT (SELECT count(*) FROM pending) AS backlog,

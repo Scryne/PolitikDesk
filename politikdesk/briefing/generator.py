@@ -28,6 +28,7 @@ import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final, Literal
+from zoneinfo import ZoneInfo
 
 from politikdesk.config import get_settings
 from politikdesk.db import connection, fetch_one
@@ -274,7 +275,9 @@ def build_content(
     """Brifingin içeriğini veritabanından derler. LLM ÇAĞRISI YOK."""
     settings = get_settings()
     now = now or datetime.now(UTC)
-    on = on or now.date()
+    # Günün adı kullanıcının saatinden gelir: gece yarısı ile 03:00 arasında
+    # UTC günü bir önceki gündür.
+    on = on or now.astimezone(ZoneInfo(settings.timezone)).date()
     since = now - timedelta(hours=SLOT_WINDOW_HOURS[slot])
 
     with connection() as conn, conn.cursor() as cur:

@@ -214,14 +214,14 @@ def process_pending_political_relations(limit: int = 50) -> dict[str, int]:
                   SELECT 1 FROM event_relations r
                   WHERE r.from_event_id = e.id
                     AND r.engine_version = %s
-                    AND r.updated_at >= e.last_update_at
+                    AND r.updated_at >= GREATEST(e.last_update_at, e.articles_changed_at)
               )
               AND NOT EXISTS (
                   SELECT 1 FROM audit_log a
                   WHERE a.target = 'events/' || e.id
                     AND a.action = 'political_relations_evaluated'
                     AND a.payload->>'engine_version' = %s
-                    AND a.created_at >= e.last_update_at
+                    AND a.created_at >= GREATEST(e.last_update_at, e.articles_changed_at)
               )
             ORDER BY e.last_update_at DESC
             LIMIT %s;

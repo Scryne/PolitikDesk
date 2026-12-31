@@ -1,6 +1,6 @@
 """Telegram Bot Bildirim Motoru ve Tek Tıkla X Paylaşım Entegrasyonu (Spec §12.4, §15).
 
-Teyit zincirinden geçen ve otomatik olarak tweet taslağı üretilen her yeni gelişmeyi
+Otomatik üretilen her taslağı, dayandığı iddiaların kanıt dökümüyle birlikte
 kullanıcının Telegram hesabına anlık olarak iletir. Mesaj altında doğrudan X (Twitter)
 Web Intent paylaşım linki ve PolitikDesk olay detay linki sunar.
 """
@@ -9,15 +9,24 @@ from __future__ import annotations
 
 import html
 import urllib.parse
-from datetime import UTC, datetime
+from collections import Counter
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 
 from politikdesk.config import get_settings
-from politikdesk.observability import get_logger
+from politikdesk.observability import get_logger, mask_url_secrets
 
 log = get_logger(__name__)
+
+CATEGORY_LABELS: dict[str, str] = {
+    "ekonomi": "Ekonomi",
+    "siyaset": "Siyaset",
+    "dunya": "Dünya",
+    "dünya": "Dünya",
+}
 
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
 
@@ -36,6 +45,36 @@ def build_x_intent_url(tweet_text: str) -> str:
     return f"{base}?{urllib.parse.urlencode(params)}"
 
 
+# Durum metinleri ekrandaki rozetlerle aynıdır (`web/ui/components.py`). Bildirim
+# ekrandan daha kesin konuşmaz: "kısmen teyitli" burada "doğrulandı" olmaz.
+_STATUS_TEXT: tuple[tuple[str, str], ...] = (
+    ("strongly_corroborated", "🟢 {n} güçlü teyitli"),
+    ("partially_corroborated", "🟡 {n} kısmen teyitli"),
+    ("single_source", "🟠 {n} tek kaynaklı"),
+    ("attribution_verified", "🗣 {n} beyan sabit"),
+    ("contradicted", "🔴 {n} çelişkili"),
+    ("unverified", "⚪ {n} doğrulanmamış"),
+)
+
+# Telegram: mesaj metni en çok 4096 karakter (etiketler hariç); düğme adresi
+# yaklaşık 2 KB'ı aşınca `BUTTON_URL_INVALID` döner ve mesaj hiç gitmez.
+_MAX_TITLE = 300
+_MAX_BODY = 3000
+_MAX_BUTTON_URL = 1900
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _claims_summary(claims: list[dict[str, Any]] | None) -> str:
+    counts = Counter(str(c.get("evidence_status") or "unverified") for c in claims or [])
+    if not counts:
+        return "İddia dökümü yok; paylaşmadan önce olay sayfasını aç."
+    parts = [text.format(n=counts[key]) for key, text in _STATUS_TEXT if counts[key]]
+    return " · ".join(parts)
+
+
 def format_draft_telegram_message(
     event: dict[str, Any],
     draft: dict[str, Any],
@@ -45,44 +84,32 @@ def format_draft_telegram_message(
 ) -> tuple[str, dict[str, Any]]:
     """Telegram mesaj metnini ve inline keyboard butonlarını üretir."""
     event_id = event.get("id", 0)
-    title = event.get("title", "Yeni Gelişme")
-    salience = event.get("salience_score", 0)
-    category = event.get("category", "Gündem").capitalize()
-    
-    # Kanıt & İddia durumu
-    is_verified = event.get("status") in ("ready", "strongly_corroborated")
-    evidence_status = "🟢 Doğrulandı" if is_verified else "🟡 İnceleniyor"
-    if claims:
-        verified_count = sum(
-            1
-            for c in claims
-            if c.get("evidence_status") in ("strongly_corroborated", "partially_corroborated")
-        )
-        claims_summary = f"{verified_count}/{len(claims)} teyitli iddia"
-    else:
-        claims_summary = "Teyitli veriler mevcut"
+    title = _clip(str(event.get("title") or "Başlıksız olay"), _MAX_TITLE)
+    category = CATEGORY_LABELS.get(str(event.get("category") or "").lower(), "Gündem")
+    draft_body = str(draft.get("body") or "")
+    local_now = datetime.now(ZoneInfo(get_settings().timezone))
 
-    draft_body = draft.get("body", "")
+    # Kanıta bağlanamayan taslak da bildirilir (kullanıcı düzeltebilir) ama tek
+    # dokunuşla paylaşma düğmesi taşımaz: arayüz de aynı taslağı yayımlatmıyor.
+    is_grounded = bool(draft.get("is_grounded", True))
+    heading = "📝 <b>YENİ TASLAK</b>" if is_grounded else "⚠️ <b>DAYANAĞI DOĞRULANAMAYAN TASLAK</b>"
 
-    # HTML Biçimlendirme
-    score_line = (
-        f"⭐ <b>Gündem Skoru:</b> {salience}/90 · "
-        f"<b>Durum:</b> {evidence_status} ({claims_summary})"
-    )
     msg = (
-        f"🚨 <b>YENİ DOĞRULANMIŞ GELİŞME</b> | <i>{_escape_html(category)}</i>\n\n"
+        f"{heading} | <i>{_escape_html(category)}</i>\n\n"
         f"📌 <b>{_escape_html(title)}</b>\n"
-        f"{score_line}\n\n"
-        f"✍️ <b>Hazır X (Twitter) Tweeti:</b>\n"
-        f"<code>{_escape_html(draft_body)}</code>\n\n"
-        f"⏱ <i>PolitikDesk Editoryal Masası • {datetime.now(UTC).strftime('%H:%M:%S UTC')}</i>"
+        f"<b>Kanıt:</b> {_claims_summary(claims)}\n"
+        f"<b>Gündem skoru:</b> {event.get('salience_score') or 0}/90 "
+        f"<i>(önem sırası, doğruluk ölçüsü değil)</i>\n\n"
+        f"✍️ <b>Taslak metni:</b>\n"
+        f"<code>{_escape_html(_clip(draft_body, _MAX_BODY))}</code>\n\n"
+        f"⏱ <i>PolitikDesk • {local_now:%d.%m.%Y %H:%M}</i>"
     )
 
     # Butonlar
     x_url = build_x_intent_url(draft_body)
-    row_buttons: list[dict[str, str]] = [
-        {"text": "🚀 X'te Aç ve Paylaş", "url": x_url}
-    ]
+    row_buttons: list[dict[str, str]] = []
+    if is_grounded and len(x_url) <= _MAX_BUTTON_URL:
+        row_buttons.append({"text": "🚀 X'te Aç ve Paylaş", "url": x_url})
 
     # Telegram API kuralı: Inline keyboard butonlarında localhost / 127.0.0.1 linklerini
     # 'Wrong HTTP URL' gerekçesiyle reddeder. Yalnızca geçerli genel alan adlarında ekle.
@@ -91,9 +118,7 @@ def format_draft_telegram_message(
         event_url = f"{public_base_url.rstrip('/')}/event/{event_id}"
         row_buttons.append({"text": "📊 Olayı İncele", "url": event_url})
 
-    reply_markup = {
-        "inline_keyboard": [row_buttons]
-    }
+    reply_markup: dict[str, Any] = {"inline_keyboard": [row_buttons] if row_buttons else []}
 
     return msg, reply_markup
 
@@ -155,7 +180,7 @@ def send_draft_notification(
             )
             return False
     except Exception as exc:  # noqa: BLE001
-        log.warning("telegram_notification_exception", error=str(exc))
+        log.warning("telegram_notification_exception", error=mask_url_secrets(str(exc)))
         return False
 
 
@@ -225,4 +250,4 @@ def send_telegram_test_message(
                 "error": resp.text[:400],
             }
     except Exception as exc:  # noqa: BLE001
-        return {"success": False, "error": str(exc)}
+        return {"success": False, "error": mask_url_secrets(str(exc))}

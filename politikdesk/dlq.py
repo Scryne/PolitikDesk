@@ -136,6 +136,7 @@ def requeue_dead_letter_task(entry_id: int) -> bool:
             SELECT task_name, args, kwargs
             FROM dead_letter_tasks
             WHERE id = %s AND status = 'pending'
+            FOR UPDATE SKIP LOCKED
             """,
             (entry_id,),
         )
@@ -173,13 +174,15 @@ def discard_dead_letter_task(entry_id: int) -> bool:
             """
             UPDATE dead_letter_tasks
             SET status = 'discarded', resolved_at = now()
-            WHERE id = %s
+            WHERE id = %s AND status = 'pending'
             """,
             (entry_id,),
         )
+        discarded = cur.rowcount > 0
         conn.commit()
-    log.info("dlq_task_discarded", entry_id=entry_id)
-    return True
+    if discarded:
+        log.info("dlq_task_discarded", entry_id=entry_id)
+    return discarded
 
 
 def retry_all_pending(limit: int = 50) -> int:

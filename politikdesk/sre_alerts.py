@@ -6,6 +6,7 @@ LLM bütçe tükenmesi, konteyner çökmesi) operatöre gerçek zamanlı olarak 
 
 from __future__ import annotations
 
+import html
 import time
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -13,7 +14,7 @@ from typing import Any, Literal
 import httpx
 
 from politikdesk.config import get_settings
-from politikdesk.observability import get_logger
+from politikdesk.observability import get_logger, mask_url_secrets
 
 log = get_logger(__name__)
 
@@ -34,6 +35,10 @@ _SEVERITY_EMOJIS = {
 # Son gönderilen alarmların tekrarını önleyen önbellek (alert_key -> timestamp)
 _COOLDOWN_SECONDS = 300  # 5 dakika
 _RECENT_ALERTS: dict[str, float] = {}
+
+
+def _slack(value: str) -> str:
+    return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def format_discord_payload(
@@ -79,6 +84,9 @@ def format_slack_payload(
     action: str,
 ) -> dict[str, Any]:
     """Slack Incoming Webhook için Block Kit yapısı üretir."""
+    # Hata metni dış veridir: kaçışsız `<` Slack'te bağlantı, Telegram'da geçersiz
+    # etiket olur ve Telegram mesajı 400 ile reddeder, alarm hiç ulaşmaz.
+    title, detail, source, action = (_slack(v) for v in (title, detail[:2500], source, action))
     prefix = _SEVERITY_EMOJIS.get(severity, "[ALARM]")
     text_summary = f"{prefix} *{title}* (`{source}`)\n>{detail}"
     if action:
@@ -113,6 +121,9 @@ def format_telegram_payload(
     action: str,
 ) -> dict[str, Any]:
     """Telegram Bot API için HTML mesajı üretir."""
+    title, detail, source, action = (
+        html.escape(v) for v in (title, detail[:3000], source, action)
+    )
     prefix = _SEVERITY_EMOJIS.get(severity, "[ALARM]")
     msg = f"<b>{prefix} {title}</b>\n\n"
     msg += f"<b>Kaynak:</b> <code>{source}</code>\n"
@@ -196,5 +207,5 @@ def send_alert_notification(
             log.warning("sre_alert_http_error", status=resp.status_code, body=resp.text[:200])
             return False
     except Exception as exc:
-        log.warning("sre_alert_dispatch_failed", error=str(exc), url=url[:30] + "...")
+        log.warning("sre_alert_dispatch_failed", error=mask_url_secrets(str(exc)))
         return False

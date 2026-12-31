@@ -73,6 +73,8 @@ app.conf.update(
     task_routes={
         "politikdesk.extract_claims_pending": {"queue": "llm"},
         "politikdesk.generate_briefing": {"queue": "llm"},
+        # Olay başına bir LLM çağrısı; varsayılan kuyrukta hızlı işi bekletiyordu.
+        "politikdesk.auto_generate_drafts": {"queue": "llm"},
     },
     # Yönlendirilmeyen her görev buraya düşer.
     task_default_queue="celery",

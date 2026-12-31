@@ -249,7 +249,7 @@ def run(limit: int = 50, **kwargs: Any) -> dict[str, int]:
                 SELECT 1 FROM audit_log a
                 WHERE a.target = 'events/' || e.id
                   AND a.action = 'context_evaluated'
-                  AND a.created_at >= e.last_update_at
+                  AND a.created_at >= GREATEST(e.last_update_at, e.articles_changed_at)
               )
             ORDER BY e.last_update_at DESC
             LIMIT %s

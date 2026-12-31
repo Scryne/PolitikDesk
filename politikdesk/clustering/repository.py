@@ -254,6 +254,23 @@ def create_event(article: ArticleFeatures, row: dict[str, Any]) -> int | None:
 
 
 
+def touch_articles_changed(cur: Any, event_id: int) -> None:
+    """Olayın makale kümesi değişti: iddia ve bağlam turları yeniden baksın.
+
+    `last_update_at` bunu söyleyemez, o haberin yayın zamanıdır; geç toplanan
+    makale onu ilerletmez. `clock_timestamp()` işlem başını değil gerçek anı
+    verir, `GREATEST` damganın geri gitmesini engeller.
+    """
+    cur.execute(
+        """
+        UPDATE events
+        SET articles_changed_at = GREATEST(articles_changed_at, clock_timestamp())
+        WHERE id = %s
+        """,
+        (event_id,),
+    )
+
+
 def _attach_article(
     cur: Any,
     event_id: int,
@@ -278,6 +295,7 @@ def _attach_article(
 
     if cur.rowcount == 0:
         return False
+    touch_articles_changed(cur, event_id)
 
     # Makalenin varlıkları olayın varlık kümesine katılır — sonraki
     # makalelerin varlık kısıtı bu birikmiş küme üzerinden çalışır.

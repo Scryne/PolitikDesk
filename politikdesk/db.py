@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import lru_cache
@@ -60,6 +61,30 @@ def connection() -> Iterator[DictConnection]:
         raise psycopg.OperationalError("Veritabanı yapılandırılmamış veya erişilemiyor.")
     with get_pool().connection() as conn:
         yield conn
+
+
+@contextmanager
+def advisory_lock(name: str) -> Iterator[bool]:
+    """Süreçler arası, beklemeyen kilit. Alınamazsa `False` verir.
+
+    Aynı turun iki kopyası (beat + kanıt turunun tetiklemesi, ya da
+    `acks_late` yeniden teslimi) aynı olay için iki LLM çağrısı ve iki bildirim
+    üretiyordu. Kilit oturuma bağlıdır: işçi çökerse bağlantıyla birlikte düşer,
+    artık kilit kalmaz.
+    """
+    key = int.from_bytes(hashlib.sha256(name.encode()).digest()[:8], "big", signed=True)
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_try_advisory_lock(%s) AS ok", (key,))
+            acquired = bool(fetch_one(cur)["ok"])
+        # İşlem açık kalmaz: uzun süren iş boyunca VACUUM'u engellerdi.
+        conn.commit()
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                conn.execute("SELECT pg_advisory_unlock(%s)", (key,))
+                conn.commit()
 
 
 def fetch_one(cur: psycopg.Cursor[DictRow]) -> DictRow:

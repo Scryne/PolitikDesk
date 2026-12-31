@@ -54,8 +54,12 @@ def test_format_draft_telegram_message() -> None:
     # HTML kaçış ve içerik kontrolü
     assert "&lt;Önemli&gt;" in msg
     assert "75/90" in msg
-    assert "🟢 Doğrulandı" in msg
-    assert "2/2 teyitli iddia" in msg
+    # Bildirim ekrandaki rozetlerden daha kesin konuşmaz: "kısmen teyitli" iddia
+    # "teyitli" sayılmaz, olay "doğrulandı" diye duyurulmaz (30 Aralık denetimi, 13).
+    assert "🟢 1 güçlü teyitli · 🟡 1 kısmen teyitli" in msg
+    assert "doğrulanmış" not in msg.lower()
+    assert "Doğrulandı" not in msg
+    assert "doğruluk ölçüsü değil" in msg
     assert "<code>TÜİK verilerine göre" in msg
 
     # Buton kontrolü

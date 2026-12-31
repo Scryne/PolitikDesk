@@ -33,6 +33,7 @@ from typing import Any
 
 from politikdesk import audit
 from politikdesk.clustering.centroid import recompute
+from politikdesk.clustering.repository import touch_articles_changed
 from politikdesk.db import connection, fetch_one
 from politikdesk.nlp.embedder import to_pgvector
 from politikdesk.observability import get_logger
@@ -155,7 +156,8 @@ def merge_events(source_event_id: int, target_event_id: int) -> MergeResult:
 
     with connection() as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT id, vertical, merged_into_id FROM events WHERE id = ANY(%s) FOR UPDATE",
+            "SELECT id, vertical, merged_into_id FROM events WHERE id = ANY(%s) "
+            "ORDER BY id FOR UPDATE",
             ([source_event_id, target_event_id],),
         )
         found = {r["id"]: r for r in cur.fetchall()}
@@ -196,6 +198,7 @@ def merge_events(source_event_id: int, target_event_id: int) -> MergeResult:
         )
         _refresh_event(cur, target_event_id)
         _refresh_event(cur, source_event_id)
+        touch_articles_changed(cur, target_event_id)
 
         result = MergeResult(source_event_id, target_event_id, moved, moved_claim_ids=moved_claims)
         audit.write(
@@ -259,6 +262,7 @@ def undo_merge(source_event_id: int) -> MergeResult:
         cur.execute("UPDATE events SET merged_into_id = NULL WHERE id = %s", (source_event_id,))
         _refresh_event(cur, source_event_id)
         _refresh_event(cur, target_event_id)
+        touch_articles_changed(cur, source_event_id)
 
         result = MergeResult(source_event_id, target_event_id, moved, moved_claim_ids=moved_claims)
         audit.write(
@@ -329,6 +333,7 @@ def split_event(source_event_id: int, article_ids: list[int]) -> SplitResult:
         )
         _refresh_event(cur, new_event_id)
         _refresh_event(cur, source_event_id)
+        touch_articles_changed(cur, new_event_id)
 
         result = SplitResult(source_event_id, new_event_id, moved)
         audit.write(
@@ -368,6 +373,7 @@ def undo_split(new_event_id: int) -> SplitResult:
         )
         _refresh_event(cur, source_event_id)
         _refresh_event(cur, new_event_id)
+        touch_articles_changed(cur, source_event_id)
         # Boşalan olay silinmez, birleştirilmiş olarak işaretlenir —
         # geçmiş korunur (Spec §7.4 `merged_into_id` gerekçesi).
         cur.execute(

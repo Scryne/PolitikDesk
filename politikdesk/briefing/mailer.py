@@ -136,6 +136,10 @@ def send_briefing(briefing_id: int, *, settings: Settings | None = None) -> Send
         log.info("briefing_send_skipped", briefing_id=briefing_id, reason="smtp_unconfigured")
         return SendResult(False, skipped_reason="smtp_unconfigured")
 
+    if not _claim(briefing_id):
+        # Başka bir işçi şu anda gönderiyor ya da az önce gönderdi.
+        return SendResult(False, skipped_reason="already_claimed")
+
     from politikdesk.briefing.generator import SLOT_LABELS
 
     subject = f"{SLOT_LABELS[row['slot']]} — {row['briefing_date']:%d.%m.%Y}"
@@ -160,13 +164,39 @@ def send_briefing(briefing_id: int, *, settings: Settings | None = None) -> Send
     return SendResult(True)
 
 
+# Gönderirken çöken işçinin talebi bu süre sonunda düşer; SMTP zaman aşımının
+# (30 sn × bağlantı, giriş, gönderim) epey üstünde.
+CLAIM_MINUTES = 10
+
+
+def _claim(briefing_id: int) -> bool:
+    """Gönderim hakkını tek işçiye verir (tek atomik `UPDATE`)."""
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE briefings
+            SET send_claimed_at = now(), send_attempts = send_attempts + 1
+            WHERE id = %s
+              AND sent_at IS NULL
+              AND (send_claimed_at IS NULL
+                   OR send_claimed_at < now() - make_interval(mins => %s))
+            RETURNING id
+            """,
+            (briefing_id, CLAIM_MINUTES),
+        )
+        claimed = cur.fetchone() is not None
+        conn.commit()
+    return claimed
+
+
 def _record(briefing_id: int, *, sent: bool, error: str | None) -> None:
     with connection() as conn, conn.cursor() as cur:
         cur.execute(
             """
             UPDATE briefings
             SET sent_at = CASE WHEN %s THEN now() ELSE sent_at END,
-                send_error = %s
+                send_error = %s,
+                send_claimed_at = NULL
             WHERE id = %s
             """,
             (sent, error, briefing_id),

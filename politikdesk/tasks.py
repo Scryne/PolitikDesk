@@ -426,6 +426,9 @@ def generate_briefing(self, slot: Literal["morning", "evening"] = "morning") -> 
         raise self.retry(exc=exc, countdown=300) from exc
 
     outcome = send_briefing(int(result["briefing_id"]))
+    if outcome.error and getattr(self.request, "id", None):
+        # Üretim tekrarlanmaz; yalnız gönderim kendi görevinde yeniden denenir.
+        send_briefing_email.apply_async(args=[int(result["briefing_id"])], countdown=300)
     return {
         "briefing_id": result["briefing_id"],
         "slot": slot,
@@ -433,6 +436,24 @@ def generate_briefing(self, slot: Literal["morning", "evening"] = "morning") -> 
         "unverified": len(result["unverified"]),
         **outcome.as_dict(),
     }
+
+
+@app.task(name="politikdesk.send_briefing_email", bind=True, max_retries=5)
+def send_briefing_email(self, briefing_id: int) -> dict[str, object]:  # noqa: ANN001
+    """Gönderilememiş brifingi yeniden dener: 5, 10, 20, 40, 80 dakika arayla.
+
+    `send_briefing` zaten gönderilmişi ve o anda gönderilmekte olanı atlar;
+    yeniden teslim edilen görev ikinci e-posta üretmez.
+    """
+    from politikdesk.briefing.mailer import send_briefing
+
+    outcome = send_briefing(briefing_id)
+    if outcome.error and getattr(self.request, "id", None):
+        raise self.retry(
+            exc=RuntimeError(f"Brifing gönderilemedi: {outcome.error}"),
+            countdown=300 * 2**self.request.retries,
+        )
+    return {"briefing_id": briefing_id, **outcome.as_dict()}
 
 
 @app.task(name="politikdesk.rollup_metrics")

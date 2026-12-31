@@ -24,7 +24,10 @@ from politikdesk.tasks import app
 
 # `ping` bilerek zamanlanmaz: worker'ın ayakta olduğunu elle doğrulamaya
 # yarayan tanı görevidir, periyodik bir iş değildir.
-UNSCHEDULED_BY_DESIGN = {"politikdesk.ping"}
+#
+# `send_briefing_email` de zamanlanmaz: yalnız brifing görevi gönderimde hata alınca
+# kuyruğa atar (`test_failed_briefing_send_is_queued_for_retry`).
+UNSCHEDULED_BY_DESIGN = {"politikdesk.ping", "politikdesk.send_briefing_email"}
 
 
 def _registered_tasks() -> set[str]:

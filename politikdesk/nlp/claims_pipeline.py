@@ -22,10 +22,11 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
-from politikdesk.db import connection
-from politikdesk.llm.errors import LLMNotConfigured
+from politikdesk.db import advisory_lock, connection
+from politikdesk.llm.errors import BudgetExceeded, LLMNotConfigured
 from politikdesk.nlp.claims import (
     PROMPT_VERSION,
     ExtractedClaim,
@@ -43,16 +44,20 @@ class ClaimStats:
     events_processed: int = 0
     claims_extracted: int = 0
     claims_rejected: int = 0
+    claims_saved: int = 0
     evidence_links: int = 0
     errors: int = 0
+    budget_exceeded: int = 0
 
     def as_dict(self) -> dict[str, int]:
         return {
             "events_processed": self.events_processed,
             "claims_extracted": self.claims_extracted,
             "claims_rejected": self.claims_rejected,
+            "claims_saved": self.claims_saved,
             "evidence_links": self.evidence_links,
             "errors": self.errors,
+            "budget_exceeded": self.budget_exceeded,
         }
 
 
@@ -60,6 +65,9 @@ class ClaimStats:
 # 3: ilk deneme + iki tekrar. Geçici bir sağlayıcı arızası bu pencerede
 # düzelir; düzelmiyorsa sorun metinde, tekrar denemekte değil.
 MAX_CLAIM_ATTEMPTS = 3
+
+# Sağlayıcı arızasından sonra olayın kuyruk sonunda beklediği süre.
+TRANSIENT_RETRY_MINUTES = 30
 
 
 def _is_transient(exc: BaseException) -> bool:
@@ -90,7 +98,7 @@ def _is_transient(exc: BaseException) -> bool:
     `SchemaValidationError` ve `LLMRefusal` bilerek DIŞARIDA: ikisi de
     modelin *bu metne* verdiği yanıttır ve tavanın asıl konusu odur.
     """
-    from politikdesk.llm.errors import BudgetExceeded, LLMHTTPError
+    from politikdesk.llm.errors import LLMHTTPError
 
     if isinstance(exc, LLMHTTPError | BudgetExceeded | TimeoutError):
         return True
@@ -104,9 +112,16 @@ def _is_transient(exc: BaseException) -> bool:
         "SoftTimeLimitExceeded",
     }
 
-# Deneme sayacı dolmuş olay, olaya yeni makale katılırsa yeniden denenir
-# (`last_update_at > claims_attempted_at`). Yeni malzeme yeni bir sonuç
-# ihtimali demektir; aynı metni tekrar sormak değildir.
+# Deneme sayacı dolmuş olay, olaya yeni makale katılırsa yeniden denenir.
+# Yeni malzeme yeni bir sonuç ihtimali demektir; aynı metni tekrar sormak değildir.
+#
+# "Yeni makale" iki ayrı işaretten okunur: `last_update_at` haberin YAYIN zamanıdır
+# ve geç toplanan bir makalede ilerlemez; `articles_changed_at` ise varış anıdır ve
+# iddiası çıkarılmış kümenin damgasıyla (`claims_covered_at`) karşılaştırılır. O damga
+# yalnız BAŞARILI çıkarımda ilerler: sağlayıcı arızası yeni makaleyi işlenmiş saymaz.
+#
+# Arıza sonrası olay listeden düşmez ama süresi dolana kadar sona iner; sürekli
+# hata veren birkaç olay başı tutup arkasındakileri aç bırakamaz.
 PENDING_EVENTS_SQL = """
     SELECT e.id FROM events e
     WHERE e.merged_into_id IS NULL
@@ -119,11 +134,18 @@ PENDING_EVENTS_SQL = """
             e.claims_attempted_at IS NULL
          OR e.last_update_at > e.claims_attempted_at
          OR (
-              NOT EXISTS (SELECT 1 FROM claims c WHERE c.event_id = e.id)
-              AND e.claims_attempt_count < %s
+              e.claims_attempt_count < %s
+              AND (
+                    NOT EXISTS (SELECT 1 FROM claims c WHERE c.event_id = e.id)
+                 OR (
+                      e.articles_changed_at IS NOT NULL
+                      AND e.claims_covered_at IS DISTINCT FROM e.articles_changed_at
+                    )
+                 )
             )
+         OR e.articles_changed_at > e.claims_attempted_at
       )
-    ORDER BY e.last_update_at DESC
+    ORDER BY COALESCE(e.claims_retry_at > now(), false), e.last_update_at DESC
     LIMIT %s
 """
 
@@ -187,18 +209,24 @@ def _record_transient(cur: Any, event_id: int, outcome: str) -> None:
         """
         UPDATE events
         SET claims_attempted_at = now(),
-            claims_last_outcome = %s
+            claims_last_outcome = %s,
+            claims_retry_at = now() + make_interval(mins => %s)
         WHERE id = %s
         """,
-        (outcome, event_id),
+        (outcome, TRANSIENT_RETRY_MINUTES, event_id),
     )
 
 
-def _record_attempt(cur: Any, event_id: int, outcome: str) -> None:
+def _record_attempt(
+    cur: Any, event_id: int, outcome: str, *, covered_at: datetime | None = None
+) -> None:
     """Deneme damgasını basar ve denemenin NE İLE bittiğini kaydeder.
 
     Sayaç, olaya yeni makale katıldığında sıfırlanır: `last_update_at`
     ilerlediyse önceki denemelerin konusu olan metin artık eksiktir.
+
+    `covered_at`: çıkarımın OKUDUĞU makale kümesinin damgası. "Şimdi" yazılsaydı
+    LLM çağrısı sürerken katılan makale işlenmiş sayılırdı.
 
     `outcome` (migration 0021) üç değerden biridir:
       * `ok`     — iddia üretildi
@@ -217,14 +245,17 @@ def _record_attempt(cur: Any, event_id: int, outcome: str) -> None:
         UPDATE events
         SET claims_attempted_at = now(),
             claims_last_outcome = %s,
+            claims_retry_at = NULL,
+            claims_covered_at = COALESCE(%s, claims_covered_at),
             claims_attempt_count = CASE
                 WHEN claims_attempted_at IS NULL
-                  OR last_update_at > claims_attempted_at THEN 1
+                  OR last_update_at > claims_attempted_at
+                  OR articles_changed_at > claims_attempted_at THEN 1
                 ELSE claims_attempt_count + 1
             END
         WHERE id = %s
         """,
-        (outcome, event_id),
+        (outcome, covered_at, event_id),
     )
 
 
@@ -255,47 +286,44 @@ def stale_events(prompt_version: str = PROMPT_VERSION) -> list[dict[str, Any]]:
 
 
 def reextract(event_ids: list[int], client: Any = None, *, actor: str = "user:admin") -> ClaimStats:
-    """Belirtilen olayların iddialarını SİLER ve yeniden çıkarır (B-70).
+    """Belirtilen olayların iddialarını yeniden çıkarır ve eskileriyle DEĞİŞTİRİR (B-70).
 
     ⚠ Yıkıcı işlem. Çağıran katman onay almalıdır; `scripts/ingest.py`
     bunu `--yes` bayrağıyla zorlar.
 
-    Silme `evidence`'ı da götürür (`ON DELETE CASCADE`). Her silme
-    `audit_log`'a yazılır: bir iddianın neden kaybolduğu sorulabilir
-    olmalıdır.
+    Eski iddialar, yenileri yazılırken aynı işlemde silinir. Önceden önce
+    hepsi siliniyor, sonra genel kuyruk koşuluyordu: kuyruk başka olayları
+    seçtiğinde ya da LLM hata verdiğinde bu olaylar iddiasız kalıyordu.
     """
     if not event_ids:
         return ClaimStats()
+    return run(client=client, event_ids=event_ids, replace_actor=actor)
 
-    with connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            "DELETE FROM claims WHERE event_id = ANY(%s) RETURNING id, event_id",
-            (event_ids,),
-        )
-        removed = [dict(r) for r in cur.fetchall()]
-        cur.execute(
-            """
-            INSERT INTO audit_log (actor, action, target, payload)
-            VALUES (%s, 'claims_reextracted', %s, %s::jsonb)
-            """,
-            (
-                actor,
-                f"events/{','.join(map(str, event_ids))}",
-                json.dumps(
-                    {
-                        "deleted_claims": len(removed),
-                        "events": event_ids,
-                        "new_prompt_version": PROMPT_VERSION,
-                        "reason": "B-70 prompt sürümü birleştirme",
-                    },
-                    ensure_ascii=False,
-                ),
+
+def _delete_claims_for_reextract(cur: Any, event_id: int, actor: str) -> None:
+    """Silme `evidence`ı da götürür (`ON DELETE CASCADE`); her silme denetim izine yazılır."""
+    cur.execute("DELETE FROM claims WHERE event_id = %s RETURNING id", (event_id,))
+    removed = len(cur.fetchall())
+    cur.execute(
+        """
+        INSERT INTO audit_log (actor, action, target, payload)
+        VALUES (%s, 'claims_reextracted', %s, %s::jsonb)
+        """,
+        (
+            actor,
+            f"events/{event_id}",
+            json.dumps(
+                {
+                    "deleted_claims": removed,
+                    "events": [event_id],
+                    "new_prompt_version": PROMPT_VERSION,
+                    "reason": "B-70 prompt sürümü birleştirme",
+                },
+                ensure_ascii=False,
             ),
-        )
-        conn.commit()
-
-    log.info("claims_deleted_for_reextract", count=len(removed), events=event_ids)
-    return run(limit=len(event_ids), client=client)
+        ),
+    )
+    log.info("claims_deleted_for_reextract", count=removed, event_id=event_id)
 
 
 def _articles_of(cur: Any, event_id: int) -> list[dict[str, Any]]:
@@ -431,100 +459,156 @@ def _persist(
     return links
 
 
-def run(limit: int = 10, client: Any = None) -> ClaimStats:
+def _read_event(event_id: int) -> tuple[list[dict[str, Any]], datetime | None]:
+    """Olayın makaleleri ve bu kümenin damgası, tek anlık görüntüde."""
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute("SELECT articles_changed_at FROM events WHERE id = %s", (event_id,))
+        row = cur.fetchone()
+        return _articles_of(cur, event_id), (row or {}).get("articles_changed_at")
+
+
+def _extract_event(
+    articles: list[dict[str, Any]], client: Any, stats: ClaimStats
+) -> tuple[list[tuple[ExtractedClaim, list[tuple[int, str]]]], str]:
+    """Olayın tüm makalelerinden iddia çıkarır. Veritabanı bağlantısı TUTMAZ."""
+    from politikdesk.nlp.cross_source_matcher import match_and_group_claims
+    from politikdesk.nlp.opinion_classifier import classify_content_kind
+
+    collected: list[tuple[ExtractedClaim, int]] = []
+    extracted_by = f"unknown+{PROMPT_VERSION}"
+
+    for article in articles:
+        result = extract_claims(
+            title=article["title"],
+            excerpt=article["excerpt"] or "",
+            source_name=article["source_name"],
+            tier=article["tier"],
+            published_at=str(article["published_at"] or ""),
+            client=client,
+            vertical=article.get("vertical", "macro_economy"),
+        )
+        extracted_by = result.extracted_by
+        stats.claims_rejected += len(result.rejected)
+
+        # B-97: Haber / Köşe Yazısı ayrımı (Spec v3.4 §5, §14.4).
+        # Köşe yazısı, kulis veya kişisel yorum içeren metinlerden
+        # çıkan iddialar doğrudan 'fact' veya 'number' olamaz;
+        # 'attribution' (aktör/yazar beyanı) olarak kaydedilir.
+        is_opinion = classify_content_kind(
+            title=article["title"], text=article["excerpt"] or ""
+        ).is_opinion
+        for claim in result.claims:
+            if is_opinion and claim.claim_type in ("fact", "number"):
+                claim = ExtractedClaim(
+                    claim_text=claim.claim_text,
+                    claim_type="attribution",
+                    quote_span=claim.quote_span,
+                    normalized_value=None,
+                    problems=claim.problems,
+                )
+            collected.append((claim, article["id"]))
+
+    # B-81 & F2-09: Çapraz kaynak iddia eşleştirme ve tekilleştirme.
+    # Aynı iddia farklı sözcüklerle aktarılsa bile semantik/sayısal
+    # olarak eşleştirilir ve bağımsız kanıt bağları korunur.
+    return match_and_group_claims(collected), extracted_by
+
+
+def _stamp_failure(event_id: int, exc: Exception) -> None:
+    """Başarısız deneme de denemedir.
+
+    Yazılmazsa kalıcı olarak patlayan bir olay turu her seferinde baştan tıkar.
+    İstisna SINIFININ adı yazılır, mesajı değil: mesaj olaya özgü metin
+    taşıyabilir, sınıf adı ise gruplanabilir. Sağlayıcı arızası deneme hakkını
+    YAKMAZ; ölçüldü, kalıcı kaybın sebebi buydu.
+    """
+    try:
+        with connection() as conn, conn.cursor() as cur:
+            if _is_transient(exc):
+                _record_transient(cur, event_id, type(exc).__name__)
+            else:
+                _record_attempt(cur, event_id, type(exc).__name__)
+            conn.commit()
+    except Exception:  # noqa: BLE001 — damga yazılamadıysa tur sürsün
+        log.warning("claim_attempt_stamp_failed", event_id=event_id)
+
+
+def run(
+    limit: int = 10,
+    client: Any = None,
+    *,
+    event_ids: list[int] | None = None,
+    replace_actor: str | None = None,
+) -> ClaimStats:
     """İddia çıkarımı turu.
 
     `client` verilmezse `LLMClient` kurulur — ANTHROPIC_API_KEY gerekir.
+    `event_ids` verilirse kuyruk yerine yalnız o olaylar işlenir.
+
+    Turun tek kopyası koşar: zincirleme tetikleme ile beat aynı anda gelince
+    iki işçi aynı olayları LLM'e gönderiyor, fatura ikiye katlanıyordu.
     """
-    if client is None:
-        from politikdesk.llm.client import LLMClient
+    with advisory_lock("extract_claims") as acquired:
+        if not acquired:
+            log.info("claim_extraction_already_running")
+            return ClaimStats()
+        if client is None:
+            from politikdesk.llm.client import LLMClient
 
-        client = LLMClient()
+            client = LLMClient()
+        return _run_locked(limit, client, event_ids, replace_actor)
 
+
+def _run_locked(
+    limit: int, client: Any, event_ids: list[int] | None, replace_actor: str | None
+) -> ClaimStats:
     stats = ClaimStats()
 
-    for event_id in pending_events(limit):
+    for event_id in event_ids if event_ids is not None else pending_events(limit):
         try:
+            articles, covered_at = _read_event(event_id)
+            if not articles:
+                continue
+
+            # LLM çağrıları (makale başına 6–100 sn) veritabanı işlemi DIŞINDA.
+            final, extracted_by = _extract_event(articles, client, stats)
+
             with connection() as conn, conn.cursor() as cur:
-                articles = _articles_of(cur, event_id)
-                if not articles:
-                    continue
-
-                collected: list[tuple[ExtractedClaim, int]] = []
-                extracted_by = f"unknown+{PROMPT_VERSION}"
-
-                for article in articles:
-                    result = extract_claims(
-                        title=article["title"],
-                        excerpt=article["excerpt"] or "",
-                        source_name=article["source_name"],
-                        tier=article["tier"],
-                        published_at=str(article["published_at"] or ""),
-                        client=client,
-                        vertical=article.get("vertical", "macro_economy"),
-                    )
-                    extracted_by = result.extracted_by
-                    stats.claims_rejected += len(result.rejected)
-
-                    # B-97: Haber / Köşe Yazısı ayrımı (Spec v3.4 §5, §14.4).
-                    # Köşe yazısı, kulis veya kişisel yorum içeren metinlerden
-                    # çıkan iddialar doğrudan 'fact' veya 'number' olamaz;
-                    # 'attribution' (aktör/yazar beyanı) olarak kaydedilir.
-                    from politikdesk.nlp.opinion_classifier import classify_content_kind
-
-                    classification = classify_content_kind(
-                        title=article["title"],
-                        text=article["excerpt"] or "",
-                    )
-                    if classification.is_opinion:
-                        adjusted: list[ExtractedClaim] = []
-                        for c in result.claims:
-                            if c.claim_type in ("fact", "number"):
-                                adjusted.append(
-                                    ExtractedClaim(
-                                        claim_text=c.claim_text,
-                                        claim_type="attribution",
-                                        quote_span=c.quote_span,
-                                        normalized_value=None,
-                                        problems=c.problems,
-                                    )
-                                )
-                            else:
-                                adjusted.append(c)
-                        collected.extend((c, article["id"]) for c in adjusted)
-                    else:
-                        collected.extend((c, article["id"]) for c in result.claims)
-
-                # B-81 & F2-09: Çapraz kaynak iddia eşleştirme ve tekilleştirme.
-                # Aynı iddia farklı sözcüklerle aktarılsa bile semantik/sayısal
-                # olarak eşleştirilir ve bağımsız kanıt bağları korunur.
-                from politikdesk.nlp.cross_source_matcher import match_and_group_claims
-
-                final = match_and_group_claims(collected)
-
+                if replace_actor is not None:
+                    _delete_claims_for_reextract(cur, event_id, replace_actor)
+                before = _claim_count(cur, event_id)
                 stats.evidence_links += _persist(cur, event_id, final, extracted_by)
+                stats.claims_saved += _claim_count(cur, event_id) - before
                 stats.claims_extracted += len(final)
                 # Denemeyi, sonucu ne olursa olsun kaydet: sıfır iddia
                 # dönmesi de bir sonuçtur. Aynı işlemde yazılır ki iddia
                 # yazımı geri sarılırsa deneme damgası da geri sarılsın.
-                _record_attempt(cur, event_id, "ok" if final else "empty")
+                _record_attempt(
+                    cur, event_id, "ok" if final else "empty", covered_at=covered_at
+                )
                 conn.commit()
 
-                if not final:
-                    log.info(
-                        "claim_extraction_empty",
-                        event_id=event_id,
-                        articles=len(articles),
-                        hint="Metinde çıkarılabilir iddia yok. Olaya yeni "
-                        "makale katılmadıkça yeniden denenmeyecek.",
-                    )
-
+            if not final:
+                log.info(
+                    "claim_extraction_empty",
+                    event_id=event_id,
+                    articles=len(articles),
+                    hint="Metinde çıkarılabilir iddia yok. Olaya yeni "
+                    "makale katılmadıkça yeniden denenmeyecek.",
+                )
             stats.events_processed += 1
 
         except LLMNotConfigured:
             # Yapılandırma eksikliği olay başına hata değildir; tur biter.
             # Deneme SAYILMAZ: anahtar gelince bu olaylar denenmelidir.
             raise
+        except BudgetExceeded as exc:
+            # Tavan olayın değil günün sorunudur: sıradakiler de aynı yanıtı alır.
+            # Damga basılmaz, olay yerinde kalır.
+            stats.errors += 1
+            stats.budget_exceeded = 1
+            log.error("claim_extraction_budget_exceeded", detail=str(exc)[:200])
+            break
         except Exception as exc:  # noqa: BLE001
             stats.errors += 1
             log.error(
@@ -533,24 +617,12 @@ def run(limit: int = 10, client: Any = None) -> ClaimStats:
                 error=type(exc).__name__,
                 detail=str(exc)[:300],
             )
-            # Başarısız deneme de denemedir. Yazılmazsa kalıcı olarak
-            # patlayan bir olay turu her seferinde baştan tıkar ve
-            # arkasındaki olaylar hiç sıraya gelmez.
-            try:
-                with connection() as conn, conn.cursor() as cur:
-                    # İstisna SINIFININ adı yazılır, mesajı değil: mesaj
-                    # olaya özgü metin taşıyabilir, sınıf adı ise gruplanabilir
-                    # ve arıza sınıfını ölçmek için gereken tek şey odur.
-                    #
-                    # Sağlayıcı arızası deneme hakkını YAKMAZ — arıza metinde
-                    # değil taşımada; ölçüldü, kalıcı kaybın sebebi buydu.
-                    if _is_transient(exc):
-                        _record_transient(cur, event_id, type(exc).__name__)
-                    else:
-                        _record_attempt(cur, event_id, type(exc).__name__)
-                    conn.commit()
-            except Exception:  # noqa: BLE001 — damga yazılamadıysa tur sürsün
-                log.warning("claim_attempt_stamp_failed", event_id=event_id)
+            _stamp_failure(event_id, exc)
 
     log.info("claim_extraction_complete", **stats.as_dict())
     return stats
+
+
+def _claim_count(cur: Any, event_id: int) -> int:
+    cur.execute("SELECT count(*) AS n FROM claims WHERE event_id = %s", (event_id,))
+    return int((cur.fetchone() or {}).get("n") or 0)

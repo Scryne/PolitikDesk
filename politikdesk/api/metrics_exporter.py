@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 
 from politikdesk.pipeline_health import stage_report
-from politikdesk.sre_metrics import get_sre_snapshot
+from politikdesk.sre_metrics import evaluate_alert_rules, get_sre_snapshot
 
 _PROCESS_START_TIME = time.time()
 
@@ -25,35 +25,25 @@ def generate_prometheus_metrics() -> str:
     ]
 
     # 1. SRE Snapshot Metrikleri
-    try:
-        snap = get_sre_snapshot()
-        queue_default = snap.queues.celery_default
-        queue_llm = snap.queues.celery_llm
-        queue_total = snap.queues.total
-        circuits_open = len(snap.circuits.open_circuits)
-        circuits_total = snap.circuits.total_circuits
-        llm_spent = snap.llm_budget.daily_spent_usd
-        llm_budget = snap.llm_budget.daily_budget_usd
-        llm_ratio = snap.llm_budget.spent_ratio
-        active_alerts = snap.pipeline.red_count + snap.pipeline.amber_count
-        backup_age = snap.backup_dr.last_backup_hours or 0.0
-        backup_healthy = 1 if snap.backup_dr.backup_healthy else 0
-        drill_age = snap.backup_dr.last_drill_hours or 0.0
-        drill_healthy = 1 if snap.backup_dr.drill_healthy else 0
-    except Exception:  # noqa: BLE001
-        queue_default = 0
-        queue_llm = 0
-        queue_total = 0
-        circuits_open = 0
-        circuits_total = 0
-        llm_spent = 0.0
-        llm_budget = 5.0
-        llm_ratio = 0.0
-        active_alerts = 0
-        backup_age = 0.0
-        backup_healthy = 1
-        drill_age = 0.0
-        drill_healthy = 1
+    #
+    # Okunamayan gösterge `NaN` yazılır. Sıfır (ya da "sağlıklı=1") yazmak, Redis
+    # kapandığında Prometheus alarmlarını tam gerektiği anda susturuyordu.
+    snap = get_sre_snapshot()
+    nan = float("nan")
+    queue_default = snap.queues.celery_default if snap.queues.readable else nan
+    queue_llm = snap.queues.celery_llm if snap.queues.readable else nan
+    queue_total = snap.queues.total if snap.queues.readable else nan
+    circuits_open = len(snap.circuits.open_circuits) if snap.circuits.readable else nan
+    circuits_total = snap.circuits.total_circuits if snap.circuits.readable else nan
+    llm_spent = snap.llm_budget.daily_spent_usd if snap.llm_budget.readable else nan
+    llm_budget = snap.llm_budget.daily_budget_usd
+    llm_ratio = snap.llm_budget.spent_ratio if snap.llm_budget.readable else nan
+    active_alerts = sum(1 for a in evaluate_alert_rules(snap) if a.severity != "INFO")
+    backup = snap.backup_dr
+    backup_age = nan if backup.last_backup_hours is None else backup.last_backup_hours
+    drill_age = nan if backup.last_drill_hours is None else backup.last_drill_hours
+    backup_healthy = 1 if backup.backup_healthy else 0
+    drill_healthy = 1 if backup.drill_healthy else 0
 
     # Kuyruk derinlikleri
     lines.extend([
