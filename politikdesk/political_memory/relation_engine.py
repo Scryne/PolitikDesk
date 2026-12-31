@@ -26,6 +26,7 @@ from politikdesk.political_memory.scoring import (
     normalize_turkish_text,
     stem_token,
 )
+from politikdesk.turkce import fold_tr
 
 # Geriye uyumluluk için özel isim köprüleri
 _normalize_turkish_text = normalize_turkish_text
@@ -101,11 +102,11 @@ def evaluate_relation(
             "botas",
         )
         if (
-            source.institution.casefold() == target.institution.casefold()
-            or source.institution.casefold() in target.institution.casefold()
-            or target.institution.casefold() in source.institution.casefold()
+            fold_tr(source.institution) == fold_tr(target.institution)
+            or fold_tr(source.institution) in fold_tr(target.institution)
+            or fold_tr(target.institution) in fold_tr(source.institution)
             or (bool(s_parts and t_parts) and bool(s_parts & t_parts))
-            or any(source.institution.casefold() in e.casefold() for e in all_target_entities)
+            or any(fold_tr(source.institution) in fold_tr(e) for e in all_target_entities)
         ):
             institution_match = True
         elif (
@@ -118,7 +119,7 @@ def evaluate_relation(
         ):
             is_constitutional_flow = True
     elif source.institution and any(
-        source.institution.casefold() in e.casefold() for e in all_target_entities
+        fold_tr(source.institution) in fold_tr(e) for e in all_target_entities
     ):
         institution_match = True
 
@@ -565,7 +566,9 @@ def evaluate_relation(
 
     # Statü
     status: RelationStatus = "unresolved"
-    if total_score >= 0.85 or explicit_boost > 0.20:
+    # "verified" = iki metin AYNI kanun numarasını anıyor. Yüksek benzerlik
+    # skoru tek başına resmî atıf değildir; en fazla "supported" olur.
+    if source_laws & target_laws and total_score >= min_confidence:
         status = "verified"
     elif total_score >= 0.70:
         status = "supported"

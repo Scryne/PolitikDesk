@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from politikdesk.api.main import app
+from politikdesk.political_memory import shift_store
 from politikdesk.political_memory.comparison import (
     _parse_year,
     compare_actor_statements,
@@ -59,7 +60,7 @@ def test_parse_year_exhaustive_matrix(input_str: str | None, expected_year: int 
     assert _parse_year(input_str) == expected_year
 
 
-def test_undated_statement_invariant_protection() -> None:
+def test_undated_statement_invariant_protection(monkeypatch: pytest.MonkeyPatch) -> None:
     """Invariant Koruması: Tarihi belirsiz beyanlar hiçbir zaman 2026'ya yuvarlanmaz
 
     ve yapay söylem çelişkisi (false positive shift) üretmez.
@@ -74,6 +75,7 @@ def test_undated_statement_invariant_protection() -> None:
             evidence_status="strongly_corroborated",
             first_reported_at="2018-05-10T10:00:00Z",
             speaker="Mehmet Şimşek",
+            attribution_strength="strong",
             topic_tags=("faiz", "ekonomi"),
         ),
         MemoryEntry(
@@ -85,6 +87,7 @@ def test_undated_statement_invariant_protection() -> None:
             evidence_status="strongly_corroborated",
             first_reported_at="",  # Bilinmeyen / eksik tarih
             speaker="Mehmet Şimşek",
+            attribution_strength="strong",
             topic_tags=("faiz", "para_politikasi"),
         ),
         MemoryEntry(
@@ -96,6 +99,7 @@ def test_undated_statement_invariant_protection() -> None:
             evidence_status="strongly_corroborated",
             first_reported_at="2024-03-20T12:00:00Z",
             speaker="Mehmet Şimşek",
+            attribution_strength="strong",
             topic_tags=("faiz", "ekonomi"),
         ),
     ]
@@ -129,8 +133,15 @@ def test_undated_statement_invariant_protection() -> None:
 
         # 2. Tarihsiz kayıt 2026 sanılıp çelişki üretilmemeli (2018 oppose vs 2024 oppose -> tutarlı)
         assert res.shift_detected is False
-        assert res.consistency_score >= 0.75
-        assert "tutarlı" in res.shift_summary.casefold()
+        # Yayın kapısı kapalı: skor da hüküm de yok (ADR-010).
+        assert res.consistency_score is None
+        assert res.verdict_available is False
+
+        monkeypatch.setattr(shift_store, "PUBLISH_GATE_OPEN", True)
+        acik = compare_actor_statements("Mehmet Şimşek", topic="faiz", split_year=2020)
+        assert acik.shift_detected is False
+        assert acik.consistency_score is not None and acik.consistency_score >= 0.75
+        assert "tutarlı" in acik.shift_summary
 
 
 def test_compare_actor_statements_empty_actor() -> None:
@@ -159,7 +170,7 @@ def test_get_known_comparison_topics_and_actors() -> None:
     assert len(actors) > 0
 
 
-def test_true_semantic_parity_html_vs_json_api() -> None:
+def test_true_semantic_parity_html_vs_json_api(monkeypatch: pytest.MonkeyPatch) -> None:
     """HTML (/memory/compare) ve JSON API (/api/memory/compare) domain semantik eşitlik testi.
 
     Aynı veri kümesi ve parametreler üzerinde iki arayüzün de aynı aktör,
@@ -175,6 +186,7 @@ def test_true_semantic_parity_html_vs_json_api() -> None:
             evidence_status="strongly_corroborated",
             first_reported_at="2023-04-10T10:00:00Z",
             speaker="Özgür Özel",
+            attribution_strength="strong",
             topic_tags=("faiz", "ekonomi"),
         ),
         MemoryEntry(
@@ -186,6 +198,7 @@ def test_true_semantic_parity_html_vs_json_api() -> None:
             evidence_status="strongly_corroborated",
             first_reported_at="2025-06-15T12:00:00Z",
             speaker="Özgür Özel",
+            attribution_strength="strong",
             topic_tags=("faiz", "para_politikasi"),
         ),
         MemoryEntry(
@@ -197,6 +210,7 @@ def test_true_semantic_parity_html_vs_json_api() -> None:
             evidence_status="strongly_corroborated",
             first_reported_at=None,
             speaker="Özgür Özel",
+            attribution_strength="strong",
             topic_tags=("faiz", "maas"),
         ),
     ]
@@ -257,10 +271,21 @@ def test_true_semantic_parity_html_vs_json_api() -> None:
         assert undated_stmt["claim_text"] in html_text
 
         # Söylem Kayması ve Tutarlılık Skoru
-        assert json_data["shift_detected"] is True
-        assert json_data["consistency_score"] == 0.35
-        assert "%35" in html_text  # KPI'da Tutarlılık Skoru %35 görünmeli
-        assert "Ayrışma" in html_text or "Savunma" in html_text
+        # Kapı kapalıyken iki yüz de hüküm vermez.
+        assert json_data["shift_detected"] is False
+        assert json_data["consistency_score"] is None
+        assert "yayın kapısı kapalı" in html_text
+        assert "Ayrışma" not in html_text and "Savunma" not in html_text
+
+        # Kapı açıldığında ikisi de aynı hükmü taşır.
+        monkeypatch.setattr(shift_store, "PUBLISH_GATE_OPEN", True)
+        params = {"actor": "Özgür Özel", "topic": "faiz", "year": 2025}
+        json_open = client.get("/api/memory/compare", params=params).json()
+        html_open = client.get("/memory/compare", params=params).text
+        assert json_open["shift_detected"] is True
+        assert json_open["consistency_score"] == 0.35
+        assert "%35" in html_open
+        assert "Ayrışma" in html_open
 
 
 @pytest.mark.db

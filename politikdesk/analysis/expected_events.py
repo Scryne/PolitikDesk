@@ -143,6 +143,9 @@ def upcoming(*, hours: int = 24, limit: int = 50) -> list[ExpectationSignal]:
         (timedelta(hours=hours), limit),
         signal_type="upcoming_release",
         limit_at_end=True,
+        # En YAKIN yayın önce: DESC + LIMIT, bir saat sonrakini atıp iki gün
+        # sonrakini gösteriyordu.
+        order="ASC",
     )
 
 
@@ -185,7 +188,7 @@ _SELECT = """
       FROM scheduled_events se
       LEFT JOIN events e ON e.id = se.linked_event_id
      WHERE {where}
-     ORDER BY se.expected_at DESC
+     ORDER BY se.expected_at {order}
      LIMIT %s
 """
 
@@ -199,11 +202,16 @@ _STATE_MAP: Final[dict[str, ExpectationState]] = {
 
 
 def _query(
-    where: str, params: tuple[Any, ...], *, signal_type: str, limit_at_end: bool
+    where: str,
+    params: tuple[Any, ...],
+    *,
+    signal_type: str,
+    limit_at_end: bool,
+    order: Literal["ASC", "DESC"] = "DESC",
 ) -> list[ExpectationSignal]:
     del limit_at_end  # imza okunabilirliği için; parametre sırası çağırandadır
     with connection() as conn, conn.cursor() as cur:
-        cur.execute(_SELECT.format(where=where), params)  # noqa: S608 — `where` sabit
+        cur.execute(_SELECT.format(where=where, order=order), params)  # noqa: S608 — sabit
         satirlar = [dict(r) for r in cur.fetchall()]
 
     return [

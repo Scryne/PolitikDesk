@@ -45,7 +45,7 @@ def test_export_event_markdown():
         res = client.get("/api/events/1/export?format=markdown")
         assert res.status_code == 200
         assert "POLİTİKDESK" in res.text.upper() or "TCMB" in res.text
-        assert "Doğrulanmış İddialar" in res.text
+        assert "İddialar ve Kanıt Durumu" in res.text
         assert "TCMB" in res.text
 
 
@@ -165,4 +165,4 @@ def test_export_event_svg_and_card_endpoint():
         res_card_square = client.get("/api/events/5/evidence-card.svg?ratio=1:1")
         assert res_card_square.status_code == 200
         assert 'viewBox="0 0 800 800"' in res_card_square.text
-        assert "TEYİT HAVUZU VE METRİK DAĞILIMI" in res_card_square.text
+        assert "KAPSAM VE KAYNAKLAR" in res_card_square.text

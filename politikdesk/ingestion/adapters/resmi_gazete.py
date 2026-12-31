@@ -34,6 +34,7 @@ from politikdesk.ingestion.adapters.base import FailureRecorder, registry
 from politikdesk.ingestion.http import BROWSER_USER_AGENT, HttpClient
 from politikdesk.ingestion.models import RawItem
 from politikdesk.observability import get_logger
+from politikdesk.turkce import fold_tr
 
 log = get_logger(__name__)
 
@@ -86,7 +87,7 @@ class ResmiGazeteAdapter(FailureRecorder):
             max_retries=3,
             enable_jitter=True,
         )
-        self.keyword_filter = [k.casefold() for k in (keyword_filter or [])]
+        self.keyword_filter = [fold_tr(k) for k in (keyword_filter or [])]
         # Gazete sabaha karşı yayımlanır; turun saatine göre "bugün" henüz
         # boş olabilir. Bir gün geriye bakmak boş turu önler.
         self.days_back = days_back
@@ -157,7 +158,7 @@ class ResmiGazeteAdapter(FailureRecorder):
                 continue
 
             title = clean_item_title(label)
-            if not title or title.casefold() == "pdf görüntüle":
+            if not title or fold_tr(title) == "pdf görüntüle":
                 continue
 
             # Buraya gelen her satır GEÇERLİ bir Resmî Gazete kalemidir;
@@ -183,7 +184,7 @@ class ResmiGazeteAdapter(FailureRecorder):
     def _passes_keyword_filter(self, title: str) -> bool:
         if not self.keyword_filter:
             return True
-        folded = title.casefold()
+        folded = fold_tr(title)
         return any(keyword in folded for keyword in self.keyword_filter)
 
 

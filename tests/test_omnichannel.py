@@ -38,15 +38,16 @@ def test_format_x_thread_generation() -> None:
         },
     ]
     tweets = format_x_thread(
-        "TCMB Faiz Kararı", "Merkez Bankası faizi sabit bıraktı.", claims, event_id=42
+        "TCMB Faiz Kararı", "Merkez Bankası faizi sabit bıraktı.", claims, event_id=42,
+        base_url="https://ornek.example",
     )
 
     assert len(tweets) == 3
-    assert "📌 TCMB Faiz Kararı" in tweets[0]
+    assert "TCMB Faiz Kararı" in tweets[0]
     assert "event/42" in tweets[0]
     assert all(len(t) <= 280 for t in tweets)
-    assert "[Teyitli]" in tweets[1]
-    assert "[Kısmi Teyit]" in tweets[2]
+    assert "[GÜÇLÜ TEYİTLİ]" in tweets[1]
+    assert "[KISMEN TEYİTLİ]" in tweets[2]
 
 
 def test_format_linkedin_post() -> None:
@@ -59,12 +60,13 @@ def test_format_linkedin_post() -> None:
         }
     ]
     post = format_linkedin_post(
-        "Ağustos Dış Ticaret Rakamları", "İhracat artış trendini sürdürüyor.", claims, event_id=55
+        "Ağustos Dış Ticaret Rakamları", "İhracat artış trendini sürdürüyor.", claims, event_id=55,
+        base_url="https://ornek.example",
     )
 
-    assert "ANALİZ & POLİTİKA İSTİHBARATI" in post
-    assert "Özet Değerlendirme:" in post
-    assert "Doğrulandı" in post
+    assert "İddialar ve kanıt durumu:" in post
+    assert "Özet:" in post
+    assert "[GÜÇLÜ TEYİTLİ]" in post
     assert "#PolitikDesk" in post
     assert "event/55" in post
 
@@ -78,11 +80,12 @@ def test_format_telegram_note() -> None:
         }
     ]
     note = format_telegram_note(
-        "Cari Denge Verisi", "Cari dengede iyileşme sürüyor.", claims, event_id=88
+        "Cari Denge Verisi", "Cari dengede iyileşme sürüyor.", claims, event_id=88,
+        base_url="https://ornek.example",
     )
 
-    assert "⚡ *Cari Denge Verisi*" in note
-    assert "🟢 Cari açık 18 milyar dolara geriledi" in note
+    assert "*Cari Denge Verisi*" in note
+    assert "[GÜÇLÜ TEYİTLİ] Cari açık 18 milyar dolara geriledi" in note
     assert "event/88" in note
 
 
@@ -101,7 +104,7 @@ def test_format_newsletter_markdown() -> None:
 
     assert "# Mali Disiplin Raporu" in md
     assert "| # | İddia / Beyan | Konuşmacı | Kanıt Durumu |" in md
-    assert "🟢 Teyitli" in md
+    assert "GÜÇLÜ TEYİTLİ" in md
 
 
 def test_check_anti_repetition_guard() -> None:

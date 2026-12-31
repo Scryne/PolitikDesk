@@ -13,6 +13,7 @@ from typing import Any
 
 from politikdesk.db import connection
 from politikdesk.observability import get_logger
+from politikdesk.turkce import fold_tr, like_pattern
 
 log = get_logger(__name__)
 
@@ -156,7 +157,7 @@ def get_actor_memory(actor_name: str) -> ActorMemory:
 
     with connection() as conn, conn.cursor() as cur:
         # Aktörle eşleşen iddiaları çek
-        pattern = f"%{actor_name}%"
+        pattern = like_pattern(actor_name)
         cur.execute(
             """
             SELECT c.id as claim_id, c.claim_text, c.claim_type, c.evidence_status,
@@ -164,19 +165,19 @@ def get_actor_memory(actor_name: str) -> ActorMemory:
                    c.status_reason, c.speaker, e.topic_tags
             FROM claims c
             JOIN events e ON e.id = c.event_id
-            WHERE c.claim_text ILIKE %s
+            WHERE pd_fold(c.claim_text) LIKE %s
                -- ⛔ TEK SAĞLAM DAL BUDUR. Aşağıdakiler yalnızca "bu
                -- olayda adı geçiyor" der; beyanın ona ait olduğunu
                -- söylemez (ADR-010 §6).
-               OR c.speaker ILIKE %s
+               OR pd_fold(c.speaker) LIKE %s
                OR EXISTS (
                    SELECT 1 FROM articles a
-                   WHERE a.event_id = e.id AND a.title ILIKE %s
+                   WHERE a.event_id = e.id AND pd_fold(a.title) LIKE %s
                )
                OR EXISTS (
                    SELECT 1 FROM event_entities ee
                    JOIN entities en ON en.id = ee.entity_id
-                   WHERE ee.event_id = e.id AND en.canonical_name ILIKE %s
+                   WHERE ee.event_id = e.id AND pd_fold(en.canonical_name) LIKE %s
                )
             -- ⛔ ÖNCE AKTÖRÜN KENDİ BEYANLARI.
             --
@@ -189,7 +190,7 @@ def get_actor_memory(actor_name: str) -> ActorMemory:
             -- `NULLS LAST` şart: Postgres'te `DESC` sıralamada NULL'lar
             -- BAŞA gelir. Onsuz, konuşanı hiç olmayan kayıtlar en öne
             -- geçiyor ve düzeltme tam tersine çalışıyordu.
-            ORDER BY (c.speaker ILIKE %s) DESC NULLS LAST, e.first_reported_at DESC
+            ORDER BY (pd_fold(c.speaker) LIKE %s) DESC NULLS LAST, e.first_reported_at DESC
             LIMIT 100;
             """,
             (pattern, pattern, pattern, pattern, pattern),
@@ -217,7 +218,7 @@ def get_actor_memory(actor_name: str) -> ActorMemory:
                     attribution_strength=(
                         "strong"
                         if r.get("speaker")
-                        and actor_name.casefold() in str(r["speaker"]).casefold()
+                        and fold_tr(actor_name) in fold_tr(str(r["speaker"]))
                         else "weak"
                     ),
                 )
@@ -376,14 +377,14 @@ def list_tracked_actors(limit: int = 50) -> list[dict[str, Any]]:
 
 def search_actors(query: str = "", limit: int = 50, offset: int = 0) -> dict[str, Any]:
     """Kayıtlı aktörleri filtreler ve sayfalar (FTS / trigram uyumlu)."""
-    q_str = f"%{query.strip()}%" if query.strip() else "%"
+    q_str = like_pattern(query)
     with connection() as conn, conn.cursor() as cur:
         cur.execute(
             """
             SELECT count(*) as total
             FROM entities
             WHERE entity_type IN ('person', 'institution')
-              AND canonical_name ILIKE %s;
+              AND pd_fold(canonical_name) LIKE %s;
             """,
             (q_str,),
         )
@@ -395,7 +396,7 @@ def search_actors(query: str = "", limit: int = 50, offset: int = 0) -> dict[str
             SELECT id, canonical_name as name, entity_type, is_key_entity
             FROM entities
             WHERE entity_type IN ('person', 'institution')
-              AND canonical_name ILIKE %s
+              AND pd_fold(canonical_name) LIKE %s
             ORDER BY is_key_entity DESC, canonical_name ASC
             LIMIT %s OFFSET %s;
             """,
@@ -419,9 +420,11 @@ def search_accountability(
     offset: int = 0,
 ) -> dict[str, Any]:
     """Hesap Sor kayıtlarını sunucu tarafında filtreler ve sayfalar."""
-    q_str = f"%{query.strip()}%" if query.strip() else "%"
+    q_str = like_pattern(query)
 
-    # Durum filtresi koşulu
+    # Durum filtresi koşulu. Bilinmeyen değer "hepsi" sayılmaz.
+    if status_filter not in {"all", "verified", "supported", "contra", "inferred"}:
+        raise ValueError(f"Bilinmeyen durum filtresi: {status_filter}")
     status_clause = ""
     status_params: list[Any] = []
     if status_filter == "verified":
@@ -438,10 +441,18 @@ def search_accountability(
             SELECT count(*) as total
             FROM claims c
             JOIN events e ON e.id = c.event_id
-            LEFT JOIN event_relations r ON r.from_event_id = e.id
-                 AND r.relation IN ('fulfils', 'fails', 'contradicts')
+            LEFT JOIN LATERAL (
+                -- Olayın birden çok ilişkisi varsa vaat TEK satır kalır;
+                -- düz LEFT JOIN aynı vaadi tekrarlıyor ve toplamı şişiriyordu.
+                SELECT rel.relation, rel.status, rel.evidence_payload
+                FROM event_relations rel
+                WHERE rel.from_event_id = e.id
+                  AND rel.relation IN ('fulfils', 'fails', 'contradicts')
+                ORDER BY rel.created_at DESC
+                LIMIT 1
+            ) r ON TRUE
             WHERE c.claim_type = 'promise'
-              AND (c.claim_text ILIKE %s OR e.title ILIKE %s)
+              AND (pd_fold(c.claim_text) LIKE %s OR pd_fold(e.title) LIKE %s)
               {status_clause};
         """
         cur.execute(count_sql, [q_str, q_str, *status_params])
@@ -457,12 +468,20 @@ def search_accountability(
                    r.evidence_payload as evidence_payload
             FROM claims c
             JOIN events e ON e.id = c.event_id
-            LEFT JOIN event_relations r ON r.from_event_id = e.id
-                 AND r.relation IN ('fulfils', 'fails', 'contradicts')
+            LEFT JOIN LATERAL (
+                -- Olayın birden çok ilişkisi varsa vaat TEK satır kalır;
+                -- düz LEFT JOIN aynı vaadi tekrarlıyor ve toplamı şişiriyordu.
+                SELECT rel.relation, rel.status, rel.evidence_payload
+                FROM event_relations rel
+                WHERE rel.from_event_id = e.id
+                  AND rel.relation IN ('fulfils', 'fails', 'contradicts')
+                ORDER BY rel.created_at DESC
+                LIMIT 1
+            ) r ON TRUE
             WHERE c.claim_type = 'promise'
-              AND (c.claim_text ILIKE %s OR e.title ILIKE %s)
+              AND (pd_fold(c.claim_text) LIKE %s OR pd_fold(e.title) LIKE %s)
               {status_clause}
-            ORDER BY e.first_reported_at DESC
+            ORDER BY e.first_reported_at DESC NULLS LAST, c.id DESC
             LIMIT %s OFFSET %s;
         """
         cur.execute(data_sql, [q_str, q_str, *status_params, limit, offset])

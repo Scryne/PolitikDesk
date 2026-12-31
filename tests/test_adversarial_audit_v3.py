@@ -16,7 +16,7 @@ from politikdesk.api.main import app
 from politikdesk.config import get_settings
 from politikdesk.ingestion.http import HttpClient, UnsafeUrlError, validate_url
 from politikdesk.political_memory import shift_store
-from politikdesk.web.search import _escape_like
+from politikdesk.turkce import escape_like as _escape_like
 from politikdesk.web.ui.components import esc, esc_attr, esc_url
 
 client = TestClient(app)

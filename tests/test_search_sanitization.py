@@ -5,7 +5,8 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from politikdesk.api.main import app
-from politikdesk.web.search import _escape_like, search
+from politikdesk.turkce import escape_like as _escape_like
+from politikdesk.web.search import search
 
 client = TestClient(app)
 

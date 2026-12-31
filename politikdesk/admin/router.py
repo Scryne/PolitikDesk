@@ -123,8 +123,8 @@ def list_articles(
     topic: str | None = None,
     vertical: str | None = None,
     duplicates: str | None = Query(default=None, pattern="^(near|original)$"),
-    limit: int = Query(default=50, le=200),
-    offset: int = 0,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:
     """Makale listesi + filtreler (F1-18)."""
     from politikdesk.db import connection, fetch_one
@@ -211,7 +211,9 @@ def source_health() -> list[dict[str, Any]]:
 
 
 @router.get("/source-quality")
-def source_quality_endpoint(window_days: int = 7) -> list[dict[str, Any]]:
+def source_quality_endpoint(
+    window_days: int = Query(default=7, ge=1, le=90),
+) -> list[dict[str, Any]]:
     """Kaynak operasyonel kalite profili (Roadmap Faz 2.1).
 
     ⛔ Bu skor kaynağın HABERCİLİĞİ hakkında hiçbir şey söylemez;
@@ -225,7 +227,10 @@ def source_quality_endpoint(window_days: int = 7) -> list[dict[str, Any]]:
 
 
 @router.get("/source-quality/attention")
-def source_quality_attention(window_days: int = 7, threshold: float = 60.0) -> list[dict[str, Any]]:
+def source_quality_attention(
+    window_days: int = Query(default=7, ge=1, le=90),
+    threshold: float = Query(default=60.0, ge=0, le=100),
+) -> list[dict[str, Any]]:
     """Bakım isteyen kaynaklar ve SEBEPLERİ.
 
     Yapısal özellikler (tier, bağımsızlık grubu) sinyale girmez —

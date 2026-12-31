@@ -39,6 +39,7 @@ from typing import Final
 
 from politikdesk.db import connection
 from politikdesk.observability import get_logger
+from politikdesk.turkce import fold_search, like_pattern
 from politikdesk.web.ui import format as fmt
 
 log = get_logger(__name__)
@@ -77,12 +78,9 @@ MIN_QUERY: Final[int] = 2
 # yazsa "Ilgaz" da yazsa aradığını bulmalı. Bu yüzden dört harfin dördü
 # de "i"ye indirgenir. Bu bir SIRALAMA kuralı değildir (orada
 # `localeCompare('tr')` gerekir), yalnızca eşleştirme kuralıdır.
-_FOLD: Final[dict[int, str]] = str.maketrans({"İ": "i", "I": "i", "ı": "i", "i": "i"})
-
-
 def fold(text: str) -> str:
-    """Arama karşılaştırması için Türkçe-güvenli küçültme."""
-    return text.translate(_FOLD).lower()
+    """Arama karşılaştırması için Türkçe-güvenli küçültme (`turkce.fold_search`)."""
+    return fold_search(text)
 
 
 @dataclass(frozen=True)
@@ -145,7 +143,7 @@ _EVENTS = """
     SELECT id, title, salience_score, article_count, independent_count, last_update_at
       FROM events
      WHERE merged_into_id IS NULL
-       AND title ILIKE %s
+       AND pd_fold(title) LIKE %s
      ORDER BY salience_score DESC NULLS LAST, last_update_at DESC
      LIMIT %s
 """
@@ -154,7 +152,7 @@ _ACTORS = """
     SELECT canonical_name AS name, entity_type
       FROM entities
      WHERE entity_type IN ('person', 'institution')
-       AND canonical_name ILIKE %s
+       AND pd_fold(canonical_name) LIKE %s
      ORDER BY is_key_entity DESC, canonical_name ASC
      LIMIT %s
 """
@@ -163,7 +161,7 @@ _CLAIMS = """
     SELECT c.id, c.claim_text, c.evidence_status, c.event_id, e.title AS event_title
       FROM claims c
       JOIN events e ON e.id = c.event_id
-     WHERE c.claim_text ILIKE %s
+     WHERE pd_fold(c.claim_text) LIKE %s
        AND e.merged_into_id IS NULL
      ORDER BY c.created_at DESC
      LIMIT %s
@@ -172,7 +170,7 @@ _CLAIMS = """
 _SOURCES = """
     SELECT name, tier, independence_group, is_active
       FROM sources
-     WHERE name ILIKE %s OR slug ILIKE %s
+     WHERE pd_fold(name) LIKE %s OR pd_fold(slug) LIKE %s
      ORDER BY tier ASC, name ASC
      LIMIT %s
 """
@@ -182,7 +180,7 @@ _INDICATORS = """
       FROM indicator_series s
       LEFT JOIN sources src ON src.id = s.source_id
      WHERE s.is_active
-       AND (s.label ILIKE %s OR s.metric ILIKE %s OR s.series_code ILIKE %s)
+       AND (pd_fold(s.label) LIKE %s OR pd_fold(s.metric) LIKE %s OR pd_fold(s.series_code) LIKE %s)
      ORDER BY s.label ASC
      LIMIT %s
 """
@@ -191,7 +189,7 @@ _RELATIONS = """
     SELECT actor_name, shift_type, topic_or_metric, later_event_id, later_date
       FROM stance_shifts
      WHERE status = 'open'
-       AND (actor_name ILIKE %s OR topic_or_metric ILIKE %s)
+       AND (pd_fold(actor_name) LIKE %s OR pd_fold(topic_or_metric) LIKE %s)
      ORDER BY detected_at DESC
      LIMIT %s
 """
@@ -199,15 +197,9 @@ _RELATIONS = """
 _ACTOR_KIND: Final[dict[str, str]] = {"institution": "Kurum", "person": "Siyasi aktör"}
 
 
-def _escape_like(text: str) -> str:
-    """Postgres LIKE / ILIKE kalıplarındaki özel karakterleri kaçırır."""
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
 def _db_hits(q: str) -> list[SearchHit]:
     """Altı türün tamamı — tek bağlantı, tür başına tek sorgu."""
-    escaped = _escape_like(q)
-    like = f"%{escaped}%"
+    like = like_pattern(q)
     hits: list[SearchHit] = []
 
     with connection() as conn, conn.cursor() as cur:
@@ -335,11 +327,7 @@ def search(query: str, *, limit: int = 40) -> list[SearchHit]:
 
     hits = _pages(q)
     try:
-        # Veritabanı tarafında `ILIKE` kullanılır ve o, `fold`'un yaptığı
-        # nokta indirgemesini YAPMAZ. Bu yüzden sorgu ham hâliyle gider:
-        # `fold` "İ"yi "i"ye çevirdiği için "İBB" araması `ILIKE '%ibb%'`
-        # olur ve Postgres'in Türkçe olmayan büyük/küçük eşlemesinde
-        # "İBB" ile eşleşmezdi.
+        # SQL tarafındaki `pd_fold`, `fold` ile aynı kuralı uygular (migration 0028).
         hits += _db_hits(ham)
     except Exception as exc:  # noqa: BLE001
         log.warning("search_db_unavailable", error=str(exc), query_len=len(q))

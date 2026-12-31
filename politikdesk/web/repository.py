@@ -11,12 +11,13 @@ tek `SELECT` ile gelir (F3-06 DoD).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from politikdesk.db import connection
-from politikdesk.evidence.salience import personal_adjustment
+from politikdesk.evidence.salience import PERSONAL_MAX, personal_adjustment
 from politikdesk.observability import get_logger
+from politikdesk.turkce import like_pattern
 
 log = get_logger(__name__)
 
@@ -110,10 +111,10 @@ def feed(
         params.append(source_id)
 
     if query and query.strip():
-        q_str = f"%{query.strip()}%"
+        q_str = like_pattern(query)
         clauses.append(
-            "(e.title ILIKE %s OR COALESCE(e.summary,'') ILIKE %s OR "
-            "EXISTS (SELECT 1 FROM claims c_q WHERE c_q.event_id = e.id AND c_q.claim_text ILIKE %s))"
+            "(pd_fold(e.title) LIKE %s OR pd_fold(e.summary) LIKE %s OR "
+            "EXISTS (SELECT 1 FROM claims c_q WHERE c_q.event_id = e.id AND pd_fold(c_q.claim_text) LIKE %s))"
         )
         params.extend([q_str, q_str, q_str])
 
@@ -124,7 +125,19 @@ def feed(
     elif sort == "updated":
         order_sql = "e.last_update_at DESC, e.first_reported_at DESC"
     else:  # important
-        order_sql = "e.salience_score DESC NULLS LAST, e.last_update_at DESC"
+        # Kişisel ayar LIMIT'ten ÖNCE hesaplanır: sayfa yalnız global skorla
+        # kesilseydi, öncelikli konudaki 41. olay hiçbir zaman görünmezdi.
+        # Formül `salience.personal_adjustment` ile aynıdır (0–10, saklanmaz).
+        if priorities:
+            order_sql = (
+                "COALESCE(e.salience_score, 0) + round(%s::float8 * "
+                "(SELECT count(DISTINCT t) FROM unnest(e.topic_tags) t WHERE t = ANY(%s)) / %s) "
+                "DESC, e.last_update_at DESC"
+            )
+            distinct = sorted(set(priorities))
+            params.extend([PERSONAL_MAX, distinct, len(distinct)])
+        else:
+            order_sql = "e.salience_score DESC NULLS LAST, e.last_update_at DESC"
 
     params.extend([limit, offset])
 
@@ -225,11 +238,14 @@ def count_new_events(
         return 0
     since_val: Any = since_ts
     if isinstance(since_ts, str):
+        text = since_ts.strip()
         try:
-            clean_str = since_ts.strip().replace(" ", "+")
-            since_val = datetime.fromisoformat(clean_str)
-        except Exception:
-            since_val = since_ts
+            since_val = datetime.fromisoformat(text)
+        except ValueError:
+            # Sorgu dizesinde kaçırılmamış "+03:00" boşluğa dönüşür.
+            since_val = datetime.fromisoformat(text.replace(" ", "+"))
+        if since_val.tzinfo is None:
+            since_val = since_val.replace(tzinfo=UTC)
     clauses = [_visible("e", cycle_id=cycle_id), "e.first_reported_at > %s"]
     params: list[Any] = [since_val]
     if vertical and vertical != "all":
@@ -519,9 +535,14 @@ def event_page(event_id: int, user_id: int) -> dict[str, Any] | None:
         cur.execute(
             """
             SELECT c.id, c.claim_text, c.claim_type, c.evidence_status,
-                   c.status_reason, c.normalized_value, c.computed_at,
+                   c.status_reason, c.normalized_value, c.computed_at, c.speaker,
                    (SELECT count(*) FROM evidence ev WHERE ev.claim_id = c.id)
-                     AS evidence_count
+                     AS evidence_count,
+                   ARRAY(SELECT s.name FROM evidence ev
+                           JOIN articles a ON a.id = ev.article_id
+                           JOIN sources s ON s.id = a.source_id
+                          WHERE ev.claim_id = c.id AND ev.stance = 'supports'
+                          GROUP BY s.name ORDER BY min(s.tier), s.name) AS source_names
             FROM claims c WHERE c.event_id = %s
             ORDER BY
               CASE c.evidence_status
@@ -607,6 +628,20 @@ def add_feedback(
     from politikdesk.db import fetch_one
 
     with connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT EXISTS (SELECT 1 FROM events WHERE id = %s) AS event_ok,
+                   %s::bigint IS NULL OR EXISTS (
+                     SELECT 1 FROM claims WHERE id = %s AND event_id = %s) AS claim_ok
+            """,
+            (event_id, claim_id, claim_id, event_id),
+        )
+        found = fetch_one(cur)
+        if not found["event_ok"]:
+            raise LookupError("Olay bulunamadı.")
+        if not found["claim_ok"]:
+            raise LookupError("İddia bu olaya ait değil.")
+
         cur.execute(
             """
             INSERT INTO event_feedback (event_id, user_id, note, claim_id, scope)

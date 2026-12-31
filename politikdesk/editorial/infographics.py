@@ -8,10 +8,12 @@ Tüm renkler DESIGN.md Bölüm 5.1 gereğince tokens.DARK sözlüğünden okunur
 from __future__ import annotations
 
 import html
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
+from politikdesk.turkce import local
 from politikdesk.web import repository
+from politikdesk.web.export_formats import clip, status_label, wrap_lines
 from politikdesk.web.ui.tokens import DARK
 
 _FONT = 'font-family="system-ui, -apple-system, sans-serif"'
@@ -35,97 +37,61 @@ UNVERIFIED_COLOR = DARK["color-unverified"]
 UNVERIFIED_SUBTLE = DARK["color-unverified-subtle"]
 
 
+# (zemin, kenar, metin)
+_BADGE_COLORS: dict[str, tuple[str, str, str]] = {
+    "strongly_corroborated": (STRONG_SUBTLE, STRONG_COLOR, STRONG_COLOR),
+    "partially_corroborated": (PARTIAL_SUBTLE, PARTIAL_COLOR, PARTIAL_COLOR),
+    "attribution_verified": (SURFACE_SUNKEN, ACCENT_COLOR, ACCENT_COLOR),
+    "single_source": (DARK["color-single-subtle"], DARK["color-single"], DARK["color-single"]),
+    "contradicted": (CONTRA_SUBTLE, CONTRA_COLOR, CONTRA_COLOR),
+    "unverified": (UNVERIFIED_SUBTLE, BORDER_STRONG, FG_MUTED),
+}
+_READING_NOTE = (
+    "Etiket yalnız bu iddianın kanıt durumudur. Önem skoru doğruluk ölçüsü değildir."
+)
+_VERTICAL_LABELS = {"macro_economy": "EKONOMİ", "legislation": "SİYASET"}
+
+
 def _escape(text: str) -> str:
     return html.escape(str(text or ""), quote=True)
-
-
-def _wrap_text(text: str, max_chars_per_line: int = 55, max_lines: int = 2) -> list[str]:
-    """Metni SVG text elementleri için satırlara böler."""
-    words = text.split()
-    lines: list[str] = []
-    curr_line: list[str] = []
-    curr_len = 0
-
-    for w in words:
-        if curr_len + len(w) + 1 <= max_chars_per_line:
-            curr_line.append(w)
-            curr_len += len(w) + 1
-        else:
-            if curr_line:
-                lines.append(" ".join(curr_line))
-            curr_line = [w]
-            curr_len = len(w)
-            if len(lines) >= max_lines:
-                break
-
-    if curr_line and len(lines) < max_lines:
-        lines.append(" ".join(curr_line))
-
-    if len(words) > sum(len(line.split()) for line in lines) and lines:
-        lines[-1] = lines[-1].rstrip("., ") + "..."
-
-    return lines
 
 
 def generate_event_svg_card(event: dict[str, Any], claims: list[dict[str, Any]]) -> str:
     """1200x675 boyutlarında koyu temalı, pürüzsüz vektörel SVG doğruluk kartı oluşturur."""
     title = str(event.get("title", "PolitikDesk Olayı"))
     event_id = event.get("id", 0)
-    category = str(event.get("category_label", event.get("category", "GÜNDEM"))).upper()
-    salience = event.get("displayed_salience", event.get("global_salience", 75))
+    category = _VERTICAL_LABELS.get(str(event.get("vertical")), "GÜNDEM")
+    score = event.get("displayed_salience", event.get("salience_score"))
+    score_text = "Önem: —" if score is None else f"Önem: {int(score)}/90"
 
-    # Tarih formatlama
-    date_str = datetime.now(UTC).strftime("%d.%m.%Y")
+    # Tarihi bilinmeyen olaya bugünün tarihi yazılmaz.
+    date_str = "Tarih bilinmiyor"
     if event.get("first_reported_at"):
-        try:
-            dt = event["first_reported_at"]
-            if isinstance(dt, str):
-                dt = datetime.fromisoformat(dt.replace("Z", "+00:00"))
-            date_str = dt.strftime("%d.%m.%Y")
-        except Exception:
-            pass
+        dt = event["first_reported_at"]
+        if isinstance(dt, str):
+            dt = datetime.fromisoformat(dt.replace("Z", "+00:00"))
+        date_str = f"{local(dt):%d.%m.%Y}"
 
-    title_lines = _wrap_text(title, max_chars_per_line=50, max_lines=2)
+    title_lines = wrap_lines(title, 50, 2)
 
     # İddialardan en güçlüsünü seç
     best_claim = claims[0] if claims else {}
-    claim_status = best_claim.get("evidence_status", "single_source")
-    claim_text = best_claim.get("claim_text", title)
+    claim_status = str(best_claim.get("evidence_status") or "unverified")
+    claim_text = best_claim.get("claim_text") or "Bu olaydan henüz iddia çıkarılmadı."
     speaker = best_claim.get("speaker") or ""
 
-    if claim_status == "strongly_corroborated":
-        badge_bg = STRONG_SUBTLE
-        badge_border = STRONG_COLOR
-        badge_text = STRONG_COLOR
-        badge_label = "🟢 TEYİTLİ & DOĞRULANDI"
-    elif claim_status == "partially_corroborated":
-        badge_bg = PARTIAL_SUBTLE
-        badge_border = PARTIAL_COLOR
-        badge_text = PARTIAL_COLOR
-        badge_label = "🟡 KISMİ TEYİT"
-    elif claim_status == "contradicted":
-        badge_bg = CONTRA_SUBTLE
-        badge_border = CONTRA_COLOR
-        badge_text = CONTRA_COLOR
-        badge_label = "🔴 ÇELİŞKİLİ BEYAN"
-    else:
-        badge_bg = UNVERIFIED_SUBTLE
-        badge_border = BORDER_STRONG
-        badge_text = FG_MUTED
-        badge_label = "⚪ AKTÖR BEYANI"
+    badge_bg, badge_border, badge_text = _BADGE_COLORS.get(
+        claim_status, _BADGE_COLORS["unverified"]
+    )
+    badge_label = status_label(best_claim) if best_claim else "İDDİA YOK"
 
-    claim_lines = _wrap_text(claim_text, max_chars_per_line=60, max_lines=3)
+    claim_lines = wrap_lines(claim_text, 60, 3)
 
-    sources = []
-    if best_claim.get("evidence"):
-        for ev in best_claim["evidence"][:2]:
-            s_name = ev.get("source_name") or ev.get("source_slug") or "Kaynak"
-            tier = ev.get("tier", 1)
-            sources.append(f"Tier {tier} • {s_name}")
-    if not sources:
-        sources = ["Birincil Veri Tabanı"]
-
-    sources_str = " | ".join(sources)
+    names = best_claim.get("source_names") or [
+        str(ev.get("source_name") or ev.get("source_slug") or "Kaynak")
+        for ev in best_claim.get("evidence") or []
+    ]
+    sources_str = clip(", ".join(names), 100) if names else "Bağlı kaynak yok"
 
     title_svg = ""
     y_pos = 185
@@ -149,10 +115,10 @@ def generate_event_svg_card(event: dict[str, Any], claims: list[dict[str, Any]])
     if speaker:
         speaker_svg = (
             f'<text x="120" y="340" fill="{ACCENT_COLOR}" {_FONT} font-size="18" '
-            f'font-weight="600">👤 {_escape(speaker)}</text>'
+            f'font-weight="600">{_escape(speaker)}</text>'
         )
 
-    date_salience_text = f"{_escape(date_str)} • Önem: {_escape(str(salience))}"
+    date_salience_text = f"{_escape(date_str)} · {_escape(score_text)}"
     badge_rect = (
         f'<rect x="40" y="26" width="240" height="34" rx="8" '
         f'fill="{badge_bg}" stroke="{badge_border}" stroke-width="1.5" />'
@@ -219,17 +185,17 @@ def generate_event_svg_card(event: dict[str, Any], claims: list[dict[str, Any]])
 
   <g transform="translate(120, 475)">
     <text x="0" y="0" fill="{FG_MUTED}" {_FONT} font-size="13"
-          font-weight="600">KANIT DAYANAĞI:</text>
+          font-weight="600">KAYNAKLAR:</text>
     <text x="140" y="0" fill="{ACCENT_COLOR}" {_FONT} font-size="13"
           font-weight="600">{_escape(sources_str)}</text>
   </g>
 
   <g transform="translate(80, 580)">
     <line x1="0" y1="0" x2="1040" y2="0" stroke="{BORDER_COLOR}" stroke-width="1" />
-    <text x="0" y="38" fill="{STRONG_COLOR}" {_FONT} font-size="13"
-          font-weight="700">✓ Epistemik Grounding Doğrulaması Tamamlandı</text>
+    <text x="0" y="38" fill="{FG_MUTED}" {_FONT} font-size="13"
+          font-weight="600">{_READING_NOTE}</text>
     <text x="1040" y="38" fill="{FG_SUBTLE}" {_FONT} font-size="13"
-          font-weight="500" text-anchor="end">politikdesk.com/event/{event_id}</text>
+          font-weight="500" text-anchor="end">PolitikDesk #{event_id}</text>
   </g>
 </svg>"""
     return svg
@@ -237,12 +203,7 @@ def generate_event_svg_card(event: dict[str, Any], claims: list[dict[str, Any]])
 
 def render_event_card_svg(event_id: int) -> str | None:
     """Veritabanından olayı ve iddialarını çekerek SVG kartı döner."""
-    try:
-        data = repository.event_page(event_id, user_id=0)
-        if not data or not data.get("event"):
-            return None
-        event = data["event"]
-        claims = data.get("claims", [])
-        return generate_event_svg_card(event, claims)
-    except Exception:
+    data = repository.event_page(event_id, user_id=0)
+    if not data or not data.get("event"):
         return None
+    return generate_event_svg_card(data["event"], data.get("claims", []))

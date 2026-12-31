@@ -184,7 +184,7 @@ def test_memory_query_orders_speaker_matches_first_with_nulls_last() -> None:
     from politikdesk.political_memory import service
 
     kaynak = inspect.getsource(service.get_actor_memory)
-    assert "c.speaker ILIKE" in kaynak
+    assert "pd_fold(c.speaker) LIKE" in kaynak
     assert "NULLS LAST" in kaynak
 
 

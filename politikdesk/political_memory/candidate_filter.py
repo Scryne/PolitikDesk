@@ -15,6 +15,7 @@ from politikdesk.db import connection
 from politikdesk.nlp.entities import jaccard
 from politikdesk.observability import get_logger
 from politikdesk.political_memory.relation_engine import EventData
+from politikdesk.turkce import fold_tr
 
 log = get_logger(__name__)
 
@@ -48,8 +49,8 @@ def filter_candidates_in_memory(
 
     s_entities = source.entities | source.key_entities
     s_topics = set(source.topics)
-    s_inst = source.institution.casefold() if source.institution else ""
-    s_actor = source.actor.casefold() if source.actor else ""
+    s_inst = fold_tr(source.institution) if source.institution else ""
+    s_actor = fold_tr(source.actor) if source.actor else ""
 
     for cand in all_events:
         # Kendisiyle ilişki kurulamaz
@@ -60,13 +61,13 @@ def filter_candidates_in_memory(
         reasons: list[str] = []
 
         # 1. Aktör Örtüşmesi
-        c_actor = cand.actor.casefold() if cand.actor else ""
+        c_actor = fold_tr(cand.actor) if cand.actor else ""
         if s_actor and c_actor and (s_actor in c_actor or c_actor in s_actor):
             score += 0.40
             reasons.append("actor_match")
 
         # 2. Kurum Örtüşmesi & Anayasal Bağ
-        c_inst = cand.institution.casefold() if cand.institution else ""
+        c_inst = fold_tr(cand.institution) if cand.institution else ""
         if s_inst and c_inst:
             if s_inst == c_inst or s_inst in c_inst or c_inst in s_inst:
                 score += 0.35

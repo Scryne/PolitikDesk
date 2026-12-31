@@ -89,14 +89,14 @@ def test_thread_formatter_output() -> None:
             },
         ],
         event_id=105,
+        base_url="https://ornek.example",
     )
 
     assert len(thread) == 3
-    assert "https://politikdesk.com/event/105" in thread[0]
-    assert "[1/2]" in thread[1]
-    assert "[Dogrulandi]" in thread[1]
-    assert "[2/2]" in thread[2]
-    assert "[Kismen Dogrulandi]" in thread[2]
+    assert "https://ornek.example/event/105" in thread[0]
+    assert "1/2 [GÜÇLÜ TEYİTLİ]" in thread[1]
+    assert "2/2 [KISMEN TEYİTLİ]" in thread[2]
+    assert "Kaynak: PPK Metni" in thread[2]
 
 
 def test_adversarial_forged_gate_result_blocked(monkeypatch: pytest.MonkeyPatch) -> None:

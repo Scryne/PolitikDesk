@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from politikdesk.turkce import fold_tr
+
 _LAW_NO_RE = re.compile(r"\b(\d{4})\s*sayılı\b", re.IGNORECASE)
 _SAYISTAY_REPORT_RE = re.compile(
     r"\b(sayıştay|denetim raporu|kamu zararı|usulsüzlük|düzenlilik denetimi)\b", re.IGNORECASE
@@ -146,7 +148,7 @@ GENERIC_INST_TERMS = frozenset(
 
 def normalize_turkish_text(text: str) -> str:
     """Türkçe metni küçük harfe dönüştürür ve ASCII varyantlarını da ekleyerek toleranslı kılar."""
-    lowered = text.casefold()
+    lowered = fold_tr(text)
     char_map: dict[int, str | int | None] = {
         ord("ı"): "i",
         ord("ğ"): "g",
@@ -164,7 +166,7 @@ def normalize_turkish_text(text: str) -> str:
 
 def normalize_institution_name(name: str) -> str:
     """Kurum adlarındaki Türkçe karakterleri ve ekleri tekil ASCII köke normalize eder."""
-    lowered = name.casefold()
+    lowered = fold_tr(name)
 
     char_map: dict[int, str | int | None] = {
         ord("ı"): "i",
@@ -203,7 +205,7 @@ def normalize_institution_name(name: str) -> str:
 
 def stem_token(w: str) -> str:
     """Türkçe çekim ve çokluk eklerini temel kök formuna indirger."""
-    w = w.casefold()
+    w = fold_tr(w)
     char_map: dict[int, str | int | None] = {
         ord("ı"): "i",
         ord("ğ"): "g",
@@ -333,12 +335,12 @@ def extract_fallback_keywords(
     keys: set[str] = set()
     for c in claims:
         for w in c.get("claim_text", "").split():
-            cleaned = w.strip(".,;:\"'()!?[]{}«»-").casefold()
+            cleaned = fold_tr(w.strip(".,;:\"'()!?[]{}«»-"))
             if len(cleaned) >= 4 and cleaned not in stopwords:
                 keys.add(cleaned)
                 keys.add(stem_token(cleaned))
     for w in title.split():
-        cleaned = w.strip(".,;:\"'()!?[]{}«»-").casefold()
+        cleaned = fold_tr(w.strip(".,;:\"'()!?[]{}«»-"))
         if len(cleaned) >= 4 and cleaned not in stopwords:
             keys.add(cleaned)
             keys.add(stem_token(cleaned))
@@ -350,13 +352,13 @@ def match_actor(s_act: str | None, t_act: str | None, all_target_entities: froze
     if not s_act:
         return False
 
-    s_clean = s_act.casefold().strip()
+    s_clean = fold_tr(s_act).strip()
     s_tokens = set(re.findall(r"\w+", s_clean))
     if not s_tokens:
         return False
 
     if t_act:
-        t_clean = t_act.casefold().strip()
+        t_clean = fold_tr(t_act).strip()
         t_tokens = set(re.findall(r"\w+", t_clean))
         if s_clean == t_clean:
             return True
@@ -368,7 +370,7 @@ def match_actor(s_act: str | None, t_act: str | None, all_target_entities: froze
             return True
 
     for ent in all_target_entities:
-        ent_tokens = set(re.findall(r"\w+", ent.casefold()))
+        ent_tokens = set(re.findall(r"\w+", fold_tr(ent)))
         if len(s_tokens) >= 2 and s_tokens.issubset(ent_tokens):
             return True
         if len(s_tokens) == 1 and s_tokens == ent_tokens:

@@ -19,6 +19,7 @@ from politikdesk.ingestion.adapters.base import FailureRecorder, registry
 from politikdesk.ingestion.http import BROWSER_USER_AGENT, HttpClient
 from politikdesk.ingestion.models import RawItem
 from politikdesk.observability import get_logger
+from politikdesk.turkce import fold_tr
 
 log = get_logger(__name__)
 
@@ -56,7 +57,7 @@ class TbmmAdapter(FailureRecorder):
             timeout=30.0,
             max_retries=4,
         )
-        self.keyword_filter = [k.casefold() for k in (keyword_filter or [])]
+        self.keyword_filter = [fold_tr(k) for k in (keyword_filter or [])]
         self.days_back = days_back
 
     def fetch(self) -> list[RawItem]:
@@ -117,7 +118,7 @@ class TbmmAdapter(FailureRecorder):
 
             # Kanun teklifi / torba kanun / yasa başlıkları
             law_keywords = ("kanun", "teklif", "değişiklik", "kanunu", "taslak")
-            if any(k in title.casefold() for k in law_keywords):
+            if any(k in fold_tr(title) for k in law_keywords):
                 if not self._passes_filter(title):
                     continue
                 url = href if href.startswith("http") else f"{self.base_url}/{href.lstrip('/')}"
@@ -141,7 +142,7 @@ class TbmmAdapter(FailureRecorder):
         for match in _ANCHOR.finditer(html):
             href, label = match.group(1), match.group(2)
             title = clean_text(label)
-            if "tutanak" in title.casefold() or "birleşim" in title.casefold():
+            if "tutanak" in fold_tr(title) or "birleşim" in fold_tr(title):
                 if not self._passes_filter(title):
                     continue
                 url = href if href.startswith("http") else f"{self.base_url}/{href.lstrip('/')}"
@@ -161,7 +162,7 @@ class TbmmAdapter(FailureRecorder):
     def _passes_filter(self, title: str) -> bool:
         if not self.keyword_filter:
             return True
-        folded = title.casefold()
+        folded = fold_tr(title)
         return any(k in folded for k in self.keyword_filter)
 
 

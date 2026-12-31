@@ -59,17 +59,17 @@ def test_export_formats_generators() -> None:
     # 5. Bluesky Post
     bsky = to_bluesky_post(ev, claims, articles)
     assert len(bsky) <= 300
-    assert "POLİTİKDESK TEYİTLİ İSTİHBARAT" in bsky
+    assert "PolitikDesk kanıt dökümü" in bsky
 
     # 6. Mastodon Post
     masto = to_mastodon_post(ev, claims, articles)
     assert len(masto) <= 500
-    assert "POLİTİKDESK DOĞRULANMIŞ İSTİHBARAT" in masto
+    assert "PolitikDesk kanıt dökümü" in masto
 
     # 7. Newsletter Markdown
     nl = to_newsletter_markdown(ev, claims, articles)
     assert "### TCMB" in nl
-    assert "Doğrulanmış İddialar" in nl
+    assert "İddialar ve kanıt durumu" in nl
 
 
 def test_war_room_endpoint() -> None:
@@ -265,7 +265,7 @@ def test_status_labels_have_a_single_source() -> None:
     from politikdesk.web import api as web_api
     from politikdesk.web.export_formats import STATUS_LABELS
 
-    assert web_api.STATUS_LABELS is STATUS_LABELS
+    assert web_api.status_label({"evidence_status": "contradicted"}) == STATUS_LABELS["contradicted"]
     assert "GÜÇLÜ TEYİTLİ" not in _source_of(web_api).replace(
         "from politikdesk.web.export_formats import STATUS_LABELS", ""
     ), "api.py hâlâ elle yazılmış bir kanıt etiketi taşıyor."

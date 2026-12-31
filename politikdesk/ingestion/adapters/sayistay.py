@@ -16,6 +16,7 @@ from politikdesk.ingestion.adapters.base import FailureRecorder, registry
 from politikdesk.ingestion.http import BROWSER_USER_AGENT, HttpClient
 from politikdesk.ingestion.models import RawItem
 from politikdesk.observability import get_logger
+from politikdesk.turkce import fold_tr
 
 log = get_logger(__name__)
 
@@ -52,7 +53,7 @@ class SayistayAdapter(FailureRecorder):
             read_timeout=15.0,
             max_retries=2,
         )
-        self.keyword_filter = [k.casefold() for k in (keyword_filter or [])]
+        self.keyword_filter = [fold_tr(k) for k in (keyword_filter or [])]
 
     def fetch(self) -> list[RawItem]:
         items: list[RawItem] = []
@@ -95,7 +96,7 @@ class SayistayAdapter(FailureRecorder):
                 "sayıştay",
                 "duyuru",
             )
-            if any(k in title.casefold() for k in keywords):
+            if any(k in fold_tr(title) for k in keywords):
                 url = href if href.startswith("http") else f"{self.base_url}/{href.lstrip('/')}"
                 out.append(
                     RawItem(

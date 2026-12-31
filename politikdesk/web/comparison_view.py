@@ -1,11 +1,13 @@
 """Siyasi Hafıza Zamansal Söylem Karşılaştırma Ekranı (Spec v3.4 §7.3 · B-24).
 
 Kullanıcının bir siyasi aktör ve politika başlığı seçerek iki farklı zaman
-dilimindeki (ör. 2024 öncesi vs sonrası) beyanları ve söylem tutarlılığını
-yan yana karşılaştırmasını sağlar.
+dilimindeki (ör. 2024 öncesi vs sonrası) beyanları yan yana okumasını sağlar.
+Tutarlılık hükmü ADR-010 yayın kapısına bağlıdır; kapalıyken yorum yazılmaz.
 """
 
 from __future__ import annotations
+
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
@@ -15,7 +17,9 @@ from politikdesk.political_memory.comparison import (
     get_known_comparison_topics,
     get_tracked_actors,
 )
+from politikdesk.turkce import local
 from politikdesk.users import current_user_id, touch_last_seen
+from politikdesk.web.export_formats import clip
 from politikdesk.web.ui import (
     ACTIVITY_JS,
     card,
@@ -45,7 +49,11 @@ def statement_comparison_page(
     """Zamansal söylem karşılaştırma arayüzü."""
     touch_last_seen(current_user_id())
 
+    # Seçili aktör listede yoksa <select> sessizce ilk kişiyi seçili gösterir ve
+    # ekrandaki beyanlar başkasına aitmiş gibi görünürdü.
     actors = get_tracked_actors()
+    if actor and actor not in actors:
+        actors = [actor, *actors]
     topics = get_known_comparison_topics()
 
     # Karşılaştırmayı çalıştır
@@ -69,7 +77,7 @@ def statement_comparison_page(
     )
     year_options = "".join(
         f'<option value="{y}"{" selected" if y == year else ""}>{y}</option>'
-        for y in (2023, 2024, 2025, 2026)
+        for y in sorted({*range(2023, local(datetime.now(UTC)).year + 1), year})
     )
 
     filter_form_html = f"""
@@ -96,13 +104,9 @@ def statement_comparison_page(
 
     filter_card = card(filter_form_html, title="Karşılaştırma Parametreleri")
 
-    # İki dönemde de beyan yokken skor ölçülemez; "%100" olmayan bir tutarlılığı
-    # iddia ediyordu (2026-11-13 gezintisi). Ölçülemeyen değer "—"dir.
-    score_text = (
-        f"%{int(result.consistency_score * 100)}"
-        if result.earlier_statements and result.later_statements
-        else "—"
-    )
+    # Ölçülmeyen değer "—"dir: ne "%100" ne "%0".
+    score = result.consistency_score
+    score_text = "—" if score is None else f"%{int(score * 100)}"
 
     kpi_grid = f"""
     <div class="kpis" style="margin-bottom:var(--space-4)">
@@ -114,14 +118,21 @@ def statement_comparison_page(
     """
 
     summary_notice = notice(
-        f"<b>Analitik Değerlendirme:</b> {esc(result.shift_summary)}",
-        tone="warn" if result.shift_detected else ("ok" if score_text != "—" else ""),
+        f"{esc(result.shift_summary)}",
+        tone="warn" if result.shift_detected else ("ok" if result.verdict_available else ""),
     )
 
     # 3. İki Zaman Kolonu: Yan Yana Beyan Karşılaştırması
     def _render_statement_card(s) -> str:  # noqa: ANN001
+        if not result.verdict_available:
+            # Kelime kalıbından çıkan kutup da bir hükümdür; kapı kapalıyken yazılmaz.
+            polarity_label = "Vaat" if s.stance_polarity == "promise" else "Beyan"
+            return _statement_html(s, "var(--color-border-strong)", polarity_label)
         polarity_color = "var(--color-strong)" if s.stance_polarity == "support" else ("var(--color-contra)" if s.stance_polarity == "oppose" else "var(--color-accent)")
         polarity_label = "Destek / Savunma" if s.stance_polarity == "support" else ("Karşıtlık / İtiraz" if s.stance_polarity == "oppose" else ("Vaat" if s.stance_polarity == "promise" else "Nötr Beyan"))
+        return _statement_html(s, polarity_color, polarity_label)
+
+    def _statement_html(s, polarity_color: str, polarity_label: str) -> str:  # noqa: ANN001
         return f"""
         <div class="timeline-item" style="padding:var(--space-3);margin-bottom:var(--space-3);background:var(--color-surface-sunken);border-left:3px solid {polarity_color};border-radius:var(--radius-sm)">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-1)">
@@ -130,7 +141,7 @@ def statement_comparison_page(
           </div>
           <p style="margin:0 0 var(--space-2) 0;font-size:var(--text-sm);font-weight:500;line-height:1.4">“{esc(s.claim_text)}”</p>
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:var(--text-xs)" class="subtle">
-            <span>{icon("calendar", size=12)} <a href="/event/{s.event_id}" style="color:inherit">{esc(s.event_title[:45])}...</a></span>
+            <span>{icon("calendar", size=12)} <a href="/event/{s.event_id}" style="color:inherit">{esc(clip(s.event_title, 60))}</a></span>
             <span>{status_badge(s.evidence_status)}</span>
           </div>
         </div>
@@ -158,17 +169,21 @@ def statement_comparison_page(
 
     comparison_card = card(
         timeline_grid,
-        title=f"{esc(actor)} — Zamansal Beyan Ayrışması ({esc(result.topic_query)})",
+        title=f"{esc(actor)} — Dönemlere Göre Beyanlar ({esc(result.topic_query)})",
     )
 
     # 4. Kanıt ve İlişki Eşleşme Matrisi
     matrix_rows = []
     for item in result.evidence_matrix[:8]:
-        align_badge = '<span class="badge strong">Uyumlu</span>' if item["aligned"] else '<span class="badge contra">Ayrışma</span>'
+        align_badge = {
+            None: '<span class="subtle">Hüküm yok</span>',
+            True: '<span class="badge strong">Uyumlu</span>',
+            False: '<span class="badge contra">Ayrışma</span>',
+        }[item["aligned"]]
         matrix_rows.append(
             "<tr>"
-            + cell(f'<span class="mono">{esc(item["earlier_date"])}</span><br><a href="/event/{item["earlier_event_id"]}">“{esc(item["earlier_text"][:60])}...”</a>', label=result.earlier_period)
-            + cell(f'<span class="mono">{esc(item["later_date"])}</span><br><a href="/event/{item["later_event_id"]}">“{esc(item["later_text"][:60])}...”</a>', label=result.later_period)
+            + cell(f'<span class="mono">{esc(item["earlier_date"])}</span><br><a href="/event/{item["earlier_event_id"]}">“{esc(clip(item["earlier_text"], 90))}”</a>', label=result.earlier_period)
+            + cell(f'<span class="mono">{esc(item["later_date"])}</span><br><a href="/event/{item["later_event_id"]}">“{esc(clip(item["later_text"], 90))}”</a>', label=result.later_period)
             + cell(align_badge, label="Durum")
             + "</tr>"
         )
@@ -182,7 +197,7 @@ def statement_comparison_page(
         rows=matrix_rows,
     ) if matrix_rows else ""
 
-    matrix_card = card(matrix_table, title="Beyanlar Arası İlişki ve Çapraz Kanıt Matrisi") if matrix_rows else ""
+    matrix_card = card(matrix_table, title="Beyan eşleşmeleri") if matrix_rows else ""
 
     undated_section = ""
     if result.undated_statements:
@@ -190,21 +205,36 @@ def statement_comparison_page(
         undated_section = card(
             f"""
             <p class="subtle" style="margin-top:0;margin-bottom:var(--space-3);font-size:var(--text-xs)">
-              Bu beyanların kesinleşmiş tarih damgası bulunmadığından yapay olarak cari yıla dahil edilmemiş ve zamansal tutarlılık analizinden izole edilmiştir.
+              Tarihi bilinmeyen beyanlar iki döneme de yazılmaz.
             </p>
             <div class="timeline-column">{undated_cards}</div>
             """,
             title=f"Tarihi Belirsiz Beyanlar ({len(result.undated_statements)})",
         )
 
+    mentions_section = ""
+    if result.mentions:
+        shown = result.mentions[:8]
+        more = f" İlk {len(shown)} kayıt gösteriliyor." if len(result.mentions) > 8 else ""
+        mentions_section = card(
+            f"""
+            <p class="subtle" style="margin-top:0;margin-bottom:var(--space-3);font-size:var(--text-xs)">
+              Bu ifadelerin geçtiği olayda {esc(actor)} anılıyor, ama sözün sahibi olduğu gösterilemedi. Beyan sayısına girmezler.{more}
+            </p>
+            <div class="timeline-column">{"".join(_render_statement_card(s) for s in shown)}</div>
+            """,
+            title=f"Adının geçtiği diğer ifadeler ({len(result.mentions)})",
+        )
+
     body = f"""
-    {page_head("Söylem Karşılaştırma", lede="Siyasi aktörlerin farklı dönemlerdeki açıklamalarını, vaatlerini ve politika tutarlılığını analitik hafıza üzerinden yan yana inceleyin.")}
+    {page_head("Söylem Karşılaştırma", lede="Bir aktörün iki dönemdeki beyanlarını ve vaatlerini kaynaklarıyla yan yana okuyun.")}
     {filter_card}
     {kpi_grid}
     {summary_notice}
     {comparison_card}
     {matrix_card}
     {undated_section}
+    {mentions_section}
     """
 
     return HTMLResponse(

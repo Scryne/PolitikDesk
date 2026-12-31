@@ -1,14 +1,25 @@
 """Çok Kanallı (Omnichannel) Editoryal Dışa Aktarım Motoru.
 
-PolitikDesk teyitli olaylarından farklı editoryal ve sosyal medya kanalları
-için insan denetimli, kurala dayalı ve yapılandırılmış metinler üretir.
+PolitikDesk olaylarından farklı editoryal ve sosyal medya kanalları için
+insan denetimli, kurala dayalı ve yapılandırılmış metinler üretir.
+
+Üç kural (Spec §15 madde 3, §8.2, §8.4):
+  * Metnin bütünü "doğrulanmış" diye sunulmaz; her iddia KENDİ kanıt
+    durumunu taşır. Aynı olayda çelişkili iddia da bulunabilir.
+  * Haber sayısı "bağımsız kaynak" değildir; yayın grubu sayısı ayrı yazılır.
+  * Önem skoru geçen her metin, bunun doğruluk ölçüsü olmadığını söyler.
 Otomatik yayın YAPMAZ; editörün kopyalayıp veya Web Intent ile inceleyip
 yayımlaması için hazır taslaklar sunar (Spec §15/6).
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
+from urllib.parse import urlsplit
+
+from politikdesk.briefing.audio_compiler import STATUS_NARRATION
+from politikdesk.config import get_settings
 
 # Markdown bağlantısı HTML kaçış katmanının DIŞINDADIR. `esc_url()` yalnızca
 # sunucu-üretimi HTML'i korur; buradan çıkan metin Substack/e-bülten gibi
@@ -46,185 +57,238 @@ STATUS_LABELS: dict[str, str] = {
 }
 
 
-def to_x_thread(ev: dict[str, Any], claims: list[dict[str, Any]], articles: list[dict[str, Any]]) -> list[str]:
-    """Olayı X/Twitter için 280 karakter sınırına uyumlu zincir (flood) tweetlerine böler."""
+# Dışa aktarılan metnin sonundaki tek cümlelik okuma anahtarı.
+EVIDENCE_NOTE = (
+    "Köşeli parantezdeki etiket her iddianın kendi kanıt durumudur; "
+    "önem skoru doğruluk ölçüsü değildir."
+)
+_SCORE_NOTE = "önem, doğruluk ölçüsü değildir"
+
+
+def status_label(claim: dict[str, Any]) -> str:
+    """Bilinmeyen durum olumluya değil, en temkinli etikete düşer."""
+    return STATUS_LABELS.get(str(claim.get("evidence_status")), STATUS_LABELS["unverified"])
+
+
+def clip(text: str, limit: int) -> str:
+    """Metni sözcük sınırında keser ve kesildiğini gösterir."""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    head = text[: max(limit - 1, 1)]
+    cut = head.rfind(" ")
+    return (head[:cut] if cut > limit // 2 else head).rstrip(" ,;:.") + "…"
+
+
+def wrap_lines(text: str, width: int, max_lines: int) -> list[str]:
+    """Metni sözcük sınırından satırlara böler; sığmayan son satır "…" ile biter."""
+    words, lines = text.split(), [""]
+    for i, word in enumerate(words):
+        candidate = f"{lines[-1]} {word}".strip()
+        if len(candidate) <= width:
+            lines[-1] = candidate
+        elif len(lines) == max_lines:
+            lines[-1] = clip(f"{lines[-1]} {' '.join(words[i:])}", width)
+            break
+        else:
+            lines.append(word)
+    return [clip(line, width) for line in lines if line]
+
+
+def public_event_url(event_id: Any) -> str | None:
+    """Dışarıdan açılabilen olay adresi; yoksa `None`.
+
+    Adres `PD_PUBLIC_BASE_URL`'den gelir. Yerel kurulumun `localhost` adresi
+    başkasına gönderilen metne yazılmaz: okur için ölü bağlantıdır.
+    """
+    base = get_settings().public_base_url.rstrip("/")
+    host = (urlsplit(base).hostname or "").lower()
+    if not host or host == "localhost" or host.startswith("127."):
+        return None
+    return f"{base}/event/{event_id}"
+
+
+def source_names(articles: Sequence[dict[str, Any]], limit: int | None = None) -> list[str]:
+    """Yinelenmeyen kaynak adları; aynı yayının beş haberi tek addır."""
+    names = dict.fromkeys(
+        str(a.get("source_name") or a.get("source_slug") or a.get("slug") or "Kaynak")
+        for a in articles
+    )
+    return list(names)[:limit]
+
+
+def _groups(ev: dict[str, Any], articles: Sequence[dict[str, Any]]) -> int:
+    counted = ev.get("independence_groups")
+    if counted is not None:
+        return int(counted)
+    return len({a.get("independence_group") or name for a in articles for name in source_names([a])})
+
+
+def coverage_text(ev: dict[str, Any], articles: Sequence[dict[str, Any]]) -> str:
+    """`5 haber · 3 yayın grubu`"""
+    return f"{len(articles)} haber · {_groups(ev, articles)} yayın grubu"
+
+
+def score_text(ev: dict[str, Any]) -> str:
+    score = ev.get("salience_score")
+    return "Önem skoru: —" if score is None else f"Önem skoru: {int(score)}/90 ({_SCORE_NOTE})"
+
+
+def _claim_lines(claims: Sequence[dict[str, Any]], limit: int | None, bullet: str) -> list[str]:
+    shown = claims[:limit] if limit else claims
+    if not shown:
+        return [f"{bullet}Bu olaydan henüz iddia çıkarılmadı."]
+    lines = [f"{bullet}[{status_label(c)}] {str(c.get('claim_text') or '').strip()}" for c in shown]
+    if len(claims) > len(shown):
+        lines.append(f"{bullet}ve {len(claims) - len(shown)} iddia daha")
+    return lines
+
+
+def to_x_thread(
+    ev: dict[str, Any], claims: list[dict[str, Any]], articles: list[dict[str, Any]]
+) -> list[str]:
+    """Olayı X için 280 karakter sınırına uyumlu zincire böler."""
     title = str(ev.get("title", "Gelişme"))
-    salience = ev.get("salience_score", 0)
-    tweets: list[str] = []
+    footer = f"\n\n{coverage_text(ev, articles)}\n{score_text(ev)}"
+    tweets = [f"PolitikDesk kanıt dökümü\n\n{clip(title, 250 - len(footer))}{footer}"]
 
-    # 1. Başlık Tweeti (Giriş)
-    t1 = f"POLİTİKDESK DOĞRULANMIŞ İSTİHBARAT\n\n{title}\n\nGündem Skoru: {salience}/90 · Kaynak Sayısı: {len(articles)}"
-    if len(t1) > 275:
-        t1 = t1[:272] + "…"
-    tweets.append(t1)
+    shown = claims[:5]
+    for idx, c in enumerate(shown, start=1):
+        prefix = f"({idx}/{len(shown)}) [{status_label(c)}] "
+        tweets.append(prefix + clip(str(c.get("claim_text") or ""), 280 - len(prefix)))
 
-    # 2. İddia ve Kanıt Tweetleri (Her biri max 280 karakter)
-    for idx, c in enumerate(claims[:5], start=1):
-        status = c.get("evidence_status", "unverified")
-        status_tag = STATUS_LABELS.get(status, "BİLGİ")
-        raw_text = str(c.get("claim_text", "")).strip()
-
-        tweet_body = f"[{status_tag}] {raw_text}"
-        if len(tweet_body) > 240:
-            tweet_body = tweet_body[:237] + "…"
-
-        tweet = f"({idx}/{min(len(claims), 5)}) {tweet_body}"
-        tweets.append(tweet)
-
-    # 3. Kapanış ve Kaynakça Tweeti
-    src_names = [str(a.get("source_name") or a.get("slug") or "Kaynak") for a in articles[:4]]
-    src_str = " · ".join(src_names) if src_names else "Resmî ve Bağımsız Kaynaklar"
-    t_end = f"Doğrulanmış Kaynaklar: {src_str}\n\nDetaylı kanıt dosyası ve geçmiş hafıza PolitikDesk çalışma masasında."
-    if len(t_end) > 275:
-        t_end = t_end[:272] + "…"
-    tweets.append(t_end)
-
+    rest = f"\nBu dizide yer almayan iddia: {len(claims) - 5}" if len(claims) > 5 else ""
+    url = public_event_url(ev.get("id"))
+    link = f"\n{url}" if url else ""
+    names = ", ".join(source_names(articles, 4)) or "—"
+    tail = f"{rest}\n\nKöşeli parantez, iddianın kendi kanıt durumudur.{link}"
+    tweets.append(f"Haberin yer aldığı kaynaklar: {clip(names, 245 - len(tail))}{tail}")
     return tweets
 
 
-def to_linkedin_brief(ev: dict[str, Any], claims: list[dict[str, Any]], articles: list[dict[str, Any]]) -> str:
-    """C-Level yöneticiler ve finans profesyonelleri için yapılandırılmış LinkedIn bilgi notu."""
-    title = str(ev.get("title", "Gelişme"))
-    salience = ev.get("salience_score", 0)
-
-    lines: list[str] = [
-        f"MAKRO GÜNDEM ÖZETİ: {title}",
-        "═" * 45,
-        f"Gündem Ağırlığı: {salience}/90 | Doğrulama Durumu: {len(articles)} Bağımsız Kaynak",
+def to_linkedin_brief(
+    ev: dict[str, Any], claims: list[dict[str, Any]], articles: list[dict[str, Any]]
+) -> str:
+    """LinkedIn bilgi notu: iddialar, durumları ve kaynakça. Yorum eklemez."""
+    lines = [
+        f"MAKRO GÜNDEM ÖZETİ: {ev.get('title', 'Gelişme')}"
+        if ev.get("vertical", "macro_economy") == "macro_economy"
+        else f"GÜNDEM ÖZETİ: {ev.get('title', 'Gelişme')}",
         "",
-        "DOĞRULANMIŞ GELİŞMELER & KANIT ZİNCİRİ:",
-    ]
-
-    for c in claims[:4]:
-        status = c.get("evidence_status", "unverified")
-        tag = STATUS_LABELS.get(status, "BİLGİ")
-        lines.append(f"• [{tag}] {c.get('claim_text')}")
-
-    lines.extend([
+        f"Kapsam: {coverage_text(ev, articles)}",
+        score_text(ev),
         "",
-        "PİYASA & POLİTİKA ETKİSİ:",
-        "Ekonomik aktörlerin beyanları ve kurumsal veriler arasındaki korelasyon PolitikDesk yapay zeka ve kanıt motoru tarafından izlenmektedir.",
+        "İDDİALAR VE KANIT DURUMU:",
+        *_claim_lines(claims, 4, "• "),
         "",
         "KAYNAKÇA:",
-    ])
-
+    ]
     for a in articles[:4]:
-        lines.append(f"- {a.get('source_name')} ({a.get('title', '')})")
-
-    lines.extend(["", "#PolitikDesk #MakroEkonomi #SiyasiHafıza #EkonomiPolitik #VeriOdaklıAnaliz"])
+        lines.append(f"- {source_names([a])[0]}: {a.get('title', '')}")
+    if len(articles) > 4:
+        lines.append(f"- ve {len(articles) - 4} haber daha")
+    lines += ["", EVIDENCE_NOTE]
+    if url := public_event_url(ev.get("id")):
+        lines.append(f"Kanıt dosyası: {url}")
+    lines += ["", "#PolitikDesk"]
     return "\n".join(lines)
 
 
-def to_instant_dispatch(ev: dict[str, Any], claims: list[dict[str, Any]], articles: list[dict[str, Any]]) -> str:
-    """Telegram ve WhatsApp bültenleri için hızlı, yalın ve madde işaretli anlık haber metni."""
-    title = str(ev.get("title", "Gelişme"))
-    salience = ev.get("salience_score", 0)
-
-    lines = [
-        f"POLİTİKDESK ANLIK BÜLTEN (#{ev.get('id', '')})",
-        f"*{title}*",
-        f"_Gündem Skoru: {salience}/90 · {len(articles)} Kaynak_",
-        "",
-        "*Doğrulanan İddialar:*",
-    ]
-
-    for c in claims[:4]:
-        status = c.get("evidence_status", "unverified")
-        tag = STATUS_LABELS.get(status, "BİLGİ")
-        lines.append(f"▫️ [{tag}] {c.get('claim_text')}")
-
-    src_names = [str(a.get("source_name") or a.get("slug") or "Kaynak") for a in articles[:4]]
-    lines.extend(["", f"*Teyit Eden Kaynaklar:* {', '.join(src_names)}"])
-    return "\n".join(lines)
-
-
-def to_audio_script(ev: dict[str, Any], claims: list[dict[str, Any]], articles: list[dict[str, Any]]) -> str:
-    """Sabah podcasti veya sesli brifingler için 60 saniyelik doğal konuşma dili seslendirme metni."""
-    title = str(ev.get("title", "Gelişme"))
-    claim_sentences = []
-    for c in claims[:3]:
-        claim_sentences.append(f"{c.get('claim_text')}.")
-
-    claims_spoken = " ".join(claim_sentences) if claim_sentences else "Gelişmeye dair ilk teyitli bilgiler sisteme ulaştı."
-    src_count = len(articles)
-
-    script = (
-        f"PolitikDesk hızlı gündem bülteni. {title}. "
-        f"Çalışma masamıza ulaşan {src_count} bağımsız kaynak verisine göre: {claims_spoken} "
-        "Gelişmeler ve siyasi hafıza eşleşmeleri PolitikDesk çalışma masasında güncellenmeye devam ediyor."
+def to_instant_dispatch(
+    ev: dict[str, Any], claims: list[dict[str, Any]], articles: list[dict[str, Any]]
+) -> str:
+    """Telegram ve WhatsApp için madde işaretli kısa bülten."""
+    return "\n".join(
+        [
+            f"POLİTİKDESK ANLIK BÜLTEN (#{ev.get('id', '')})",
+            f"*{ev.get('title', 'Gelişme')}*",
+            f"_{coverage_text(ev, articles)}_",
+            f"_{score_text(ev)}_",
+            "",
+            "*İddialar ve kanıt durumu:*",
+            *_claim_lines(claims, 4, "• "),
+            "",
+            f"*Haberin yer aldığı kaynaklar:* {', '.join(source_names(articles, 4)) or '—'}",
+        ]
     )
-    return script
 
 
-def to_bluesky_post(ev: dict[str, Any], claims: list[dict[str, Any]], articles: list[dict[str, Any]]) -> str:
-    """Bluesky için azami 300 karakterlik teyitli gönderi metni."""
-    title = str(ev.get("title", "Gelişme"))
-    salience = ev.get("salience_score", 0)
-    top_claim = claims[0].get("claim_text", "") if claims else ""
-    status = claims[0].get("evidence_status", "unverified") if claims else "unverified"
-    status_tag = STATUS_LABELS.get(status, "BİLGİ")
+def to_audio_script(
+    ev: dict[str, Any], claims: list[dict[str, Any]], articles: list[dict[str, Any]]
+) -> str:
+    """Yaklaşık 60 saniyelik seslendirme metni; her iddianın durumu söylenir."""
+    spoken = [
+        f"{str(c.get('claim_text') or '').strip().rstrip('.')}. "
+        + STATUS_NARRATION.get(str(c.get("evidence_status")), STATUS_NARRATION["unverified"])
+        for c in claims[:3]
+    ] or ["Bu olaydan henüz iddia çıkarılmadı."]
+    title = str(ev.get("title", "Gelişme")).rstrip(". ")
+    return (
+        f"PolitikDesk hızlı gündem bülteni. {title}. "
+        f"Gelişmeyi {_groups(ev, articles)} yayın grubu, toplam {len(articles)} haberle işledi. "
+        + " ".join(spoken)
+    )
 
-    post = f"POLİTİKDESK TEYİTLİ İSTİHBARAT\n\n{title}\n[{status_tag}] {top_claim}\n\nGündem Skoru: {salience}/90 · {len(articles)} Kaynak"
-    if len(post) > 300:
-        post = post[:297] + "…"
-    return post
+
+def to_bluesky_post(
+    ev: dict[str, Any], claims: list[dict[str, Any]], articles: list[dict[str, Any]]
+) -> str:
+    """Bluesky için azami 300 karakter."""
+    footer = f"\n\n{coverage_text(ev, articles)}\n{score_text(ev)}"
+    title = clip(str(ev.get("title", "Gelişme")), 110)
+    text = f"PolitikDesk kanıt dökümü\n\n{title}"
+    if claims:
+        prefix = f"\n[{status_label(claims[0])}] "
+        room = 300 - len(text) - len(prefix) - len(footer)
+        text += prefix + clip(str(claims[0].get("claim_text") or ""), room)
+    return text + footer
 
 
-def to_mastodon_post(ev: dict[str, Any], claims: list[dict[str, Any]], articles: list[dict[str, Any]]) -> str:
-    """Mastodon için azami 500 karakterlik yapılandırılmış açık kaynak istihbarat gönderisi."""
-    title = str(ev.get("title", "Gelişme"))
-    salience = ev.get("salience_score", 0)
-
-    lines = [
-        f"POLİTİKDESK DOĞRULANMIŞ İSTİHBARAT: {title}",
-        f"Gündem Ağırlığı: {salience}/90 · Kaynak Sayısı: {len(articles)}",
+def to_mastodon_post(
+    ev: dict[str, Any], claims: list[dict[str, Any]], articles: list[dict[str, Any]]
+) -> str:
+    """Mastodon için azami 500 karakter. Sığmayan iddia yarım değil, hiç yazılmaz."""
+    head = [
+        f"PolitikDesk kanıt dökümü: {clip(str(ev.get('title', 'Gelişme')), 130)}",
+        coverage_text(ev, articles),
+        score_text(ev),
         "",
-        "Doğrulanan Temel İddialar:",
     ]
-    for c in claims[:3]:
-        status = c.get("evidence_status", "unverified")
-        tag = STATUS_LABELS.get(status, "BİLGİ")
-        lines.append(f"• [{tag}] {c.get('claim_text')}")
-
-    src_names = [str(a.get("source_name") or a.get("slug") or "Kaynak") for a in articles[:3]]
-    lines.extend([
-        "",
-        f"Kaynaklar: {', '.join(src_names)}",
-        "#PolitikDesk #DoğrulanmışHaber #VeriGazeteciliği #MakroEkonomi",
-    ])
-    text = "\n".join(lines)
-    if len(text) > 500:
-        text = text[:497] + "…"
-    return text
+    tail = ["", f"Kaynaklar: {clip(', '.join(source_names(articles, 3)) or '—', 80)}", "#PolitikDesk"]
+    room = 500 - len("\n".join(head + tail)) - 1
+    body: list[str] = []
+    for line in _claim_lines(claims, 3, "• "):
+        line = clip(line, 160)
+        if len(line) + 1 > room:
+            break
+        body.append(line)
+        room -= len(line) + 1
+    return "\n".join(head + body + tail)
 
 
-def to_newsletter_markdown(ev: dict[str, Any], claims: list[dict[str, Any]], articles: list[dict[str, Any]]) -> str:
-    """Substack ve kurumsal e-bültenler için hazır, zengin biçimlendirilmiş Markdown bloğu."""
-    title = str(ev.get("title", "Gelişme"))
-    salience = ev.get("salience_score", 0)
-
+def to_newsletter_markdown(
+    ev: dict[str, Any], claims: list[dict[str, Any]], articles: list[dict[str, Any]]
+) -> str:
+    """E-bülten için Markdown bloğu."""
     lines = [
-        f"### {title}",
+        f"### {ev.get('title', 'Gelişme')}",
         "",
-        f"> **Gündem Skoru:** `{salience}/90` | **Teyit Havuzu:** `{len(articles)} Bağımsız/Resmî Kaynak`",
+        f"> **Kapsam:** {coverage_text(ev, articles)}  ",
+        f"> {score_text(ev)}",
         "",
-        "**Doğrulanmış İddialar ve Kanıt Dökümü:**",
+        "**İddialar ve kanıt durumu:**",
         "",
     ]
     for idx, c in enumerate(claims, start=1):
-        status = c.get("evidence_status", "unverified")
-        tag = STATUS_LABELS.get(status, "BİLGİ")
-        lines.append(f"{idx}. **[{tag}]** {c.get('claim_text')}")
+        lines.append(f"{idx}. **[{status_label(c)}]** {c.get('claim_text')}")
+    if not claims:
+        lines.append("Bu olaydan henüz iddia çıkarılmadı.")
 
-    lines.extend([
-        "",
-        "**Referans Alınan Kaynaklar:**",
-        "",
-    ])
+    lines += ["", "**Kaynakça:**", ""]
     for a in articles:
         label = _md_text(a.get("title", ""))
-        source_name = _md_text(a.get("source_name"))
-        url = _safe_link_url(a.get("url"))
+        source_name = _md_text(source_names([a])[0])
+        url = _safe_link_url(a.get("canonical_url") or a.get("url"))
         if url:
             lines.append(f"- *{source_name}* — [{label}]({url})")
         else:
@@ -233,7 +297,5 @@ def to_newsletter_markdown(ev: dict[str, Any], claims: list[dict[str, Any]], art
             # düşürmekten daha kötüdür (Spec §9.3 kaynak gösterimi).
             lines.append(f"- *{source_name}* — {label}")
 
-    lines.append("\n---\n")
+    lines.append(f"\n_{EVIDENCE_NOTE}_\n\n---\n")
     return "\n".join(lines)
-
-

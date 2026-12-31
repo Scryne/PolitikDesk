@@ -59,7 +59,7 @@ def _guard(fn: Any, *args: Any) -> Any:
 @router.get("/events")
 def list_events(
     review_flag: str | None = Query(default=None),
-    limit: int = Query(default=50, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
 ) -> list[dict[str, Any]]:
     """Olay listesi. Birleştirilmiş olaylar gizlenir."""
     conditions = ["e.merged_into_id IS NULL"]
@@ -135,7 +135,7 @@ def event_detail(event_id: int) -> dict[str, Any]:
 
 # --------------------------------------------------------- denetim kuyruğu
 @router.get("/review")
-def review_list(limit: int = Query(default=50, le=200)) -> list[dict[str, Any]]:
+def review_list(limit: int = Query(default=50, ge=1, le=200)) -> list[dict[str, Any]]:
     return [dict(r) for r in review_queue(limit)]
 
 

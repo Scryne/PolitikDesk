@@ -12,9 +12,9 @@ ve bir Web Intent ADRESİNİ döndürür.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -28,9 +28,22 @@ from politikdesk.metrics import record_activity
 from politikdesk.observability import get_logger
 from politikdesk.users import current_user_id
 from politikdesk.web import repository
-from politikdesk.web.export_formats import STATUS_LABELS
+from politikdesk.web.export_formats import (
+    EVIDENCE_NOTE,
+    clip,
+    coverage_text,
+    score_text,
+    source_names,
+    status_label,
+    wrap_lines,
+)
 
 log = get_logger(__name__)
+
+# Sayfalama sınırları sunucudadır: negatif değer 500 yerine 422, sınırsız
+# istek de tüm tabloyu tek yanıta dökmek yerine 422 döner.
+PageLimit = Annotated[int, Query(ge=1, le=200)]
+PageOffset = Annotated[int, Query(ge=0, le=100_000)]
 
 router = APIRouter(prefix="/api", tags=["api"])
 
@@ -152,12 +165,15 @@ def publish(draft_id: int, override: bool = False) -> dict[str, Any]:
 @router.post("/events/{event_id}/feedback", status_code=201)
 def add_feedback(event_id: int, payload: FeedbackRequest) -> dict[str, Any]:
     """ "Bu yanlış" (F3-21) — olayı denetim kuyruğuna düşürür."""
-    return repository.add_feedback(
-        event_id=event_id,
-        user_id=current_user_id(),
-        note=payload.note,
-        claim_id=payload.claim_id,
-    )
+    try:
+        return repository.add_feedback(
+            event_id=event_id,
+            user_id=current_user_id(),
+            note=payload.note,
+            claim_id=payload.claim_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 # ------------------------------------------------------------------- ölçüm
@@ -233,7 +249,7 @@ def event_card_svg_endpoint(event_id: int) -> Response:
 
 # --------------------------------------------------------------- siyaset dikeyi
 @router.get("/memory/actors")
-def search_memory_actors(q: str = "", limit: int = 50, offset: int = 0) -> dict[str, Any]:
+def search_memory_actors(q: str = "", limit: PageLimit = 50, offset: PageOffset = 0) -> dict[str, Any]:
     """Siyasi hafıza aktörlerini filtreler ve sayfalar.
 
     Sözleşme `{actors: [{name, entity_type, …}], total, …}` (D-02). Komuta
@@ -295,7 +311,7 @@ def get_claim_matrix_coverage() -> dict[str, Any]:
 
 
 @router.get("/memory/stance-shifts")
-def list_memory_stance_shifts(limit: int = 50) -> list[dict[str, Any]]:
+def list_memory_stance_shifts(limit: PageLimit = 50) -> list[dict[str, Any]]:
     """Sistem genelinde tespit edilen söylem değişikliklerini listeler."""
     from politikdesk.political_memory import service as mem_service
 
@@ -356,7 +372,7 @@ def get_accountability() -> list[dict[str, Any]]:
 
 
 @router.get("/accountability/cases")
-def list_accountability_cases(limit: int = 50) -> dict[str, Any]:
+def list_accountability_cases(limit: PageLimit = 50) -> dict[str, Any]:
     """S3 Hesap Verebilirlik Kanıt Kütüğü ve Olay İlişkileri (Spec v3.4 §14.1)."""
     from politikdesk.political_memory import service as mem_service
     from politikdesk.political_memory.accountability import LEGAL_DISCLAIMER
@@ -460,12 +476,17 @@ def check_new_feed_items(
     vertical: str | None = None,
 ) -> dict[str, Any]:
     """İstemcinin son yenilemesinden bu yana gelen yeni aktif gelişme sayısını döner."""
-    count = repository.count_new_events(
-        since_ts=since,
-        category=category,
-        region=region,
-        vertical=vertical,
-    )
+    try:
+        count = repository.count_new_events(
+            since_ts=since,
+            category=category,
+            region=region,
+            vertical=vertical,
+        )
+    except (ValueError, OverflowError) as exc:
+        raise HTTPException(
+            status_code=422, detail="`since` ISO 8601 biçiminde bir tarih olmalı."
+        ) from exc
     return {"new_count": count, "since": since}
 
 
@@ -494,7 +515,7 @@ def get_feed_taxonomy() -> dict[str, Any]:
 
 
 @router.get("/archive")
-def get_archive(limit: int = 50) -> list[dict[str, Any]]:
+def get_archive(limit: PageLimit = 50) -> list[dict[str, Any]]:
     """Arşivlenmiş editoryal yayınlar ve kanıt kütüğü (Spec §14.4)."""
     from politikdesk.editorial.archive import list_archived_publications
 
@@ -528,7 +549,7 @@ def live_events_stream() -> StreamingResponse:
 
 @router.get("/accountability/search")
 def search_accountability_digest(
-    q: str = "", status: str = "all", limit: int = 50, offset: int = 0
+    q: str = "", status: str = "all", limit: PageLimit = 50, offset: PageOffset = 0
 ) -> dict[str, Any]:
     """Hesap Sor vaat/icraat kayıtlarını sunucu tarafında arar ve sayfalar."""
     from politikdesk.political_memory import service as mem_service
@@ -627,24 +648,33 @@ def render_evidence_card_svg(
         "unverified": DARK["color-unverified"],
         "attribution_verified": DARK["color-accent"],
     }
-    status_label_map = STATUS_LABELS
 
-    ev_title = escape(str(ev.get("title", "Olay")))
-    salience = ev.get("salience_score", 0)
+    # Kesme KAÇIŞTAN ÖNCE yapılır: kaçışlanmış metni dilimlemek "&amp;" gibi
+    # bir varlığı ortadan bölüp SVG'yi geçersiz kılıyordu.
+    title_lines = [escape(line) for line in wrap_lines(str(ev.get("title", "Olay")), 72, 2)]
+    salience = ev.get("salience_score")
+    score_label = "—" if salience is None else f"{int(salience)}/90"
     top_status = claims[0].get("evidence_status", "unverified") if claims else "unverified"
     badge_color = status_color_map.get(top_status, DARK["color-unverified"])
-    badge_text = status_label_map.get(top_status, "BELİRSİZ")
+    badge_text = status_label(claims[0]) if claims else "İDDİA YOK"
 
-    provenance_raw = f"{ev.get('id')}:{ev.get('title')}:{salience}:{len(claims)}:{len(articles)}"
+    # Kartın İÇERİĞİNİN özeti: iddia metni ya da durumu değişirse değişir.
+    provenance_raw = "\n".join(
+        [
+            f"{ev.get('id')}:{ev.get('title')}:{salience}",
+            *(f"{c.get('claim_text')}|{c.get('evidence_status')}" for c in claims),
+            *sorted(str(a.get("canonical_url") or "") for a in articles),
+        ]
+    )
     sha_fingerprint = hashlib.sha256(provenance_raw.encode("utf-8")).hexdigest()[:12].upper()
 
-    src_names = [escape(str(a.get("source_name") or a.get("slug") or "Kaynak")) for a in articles[:4]]
-    src_str = " · ".join(src_names) if src_names else "Resmî ve Bağımsız Kaynaklar"
-    if len(articles) > 4:
-        src_str += f" (+{len(articles)-4} kaynak)"
+    all_names = source_names(articles)
+    src_names = [escape(clip(name, 26)) for name in all_names[:3]]
+    src_str = " · ".join(src_names) or "Kaynak kaydı yok"
+    if len(all_names) > 3:
+        src_str += f" (+{len(all_names) - 3} kaynak)"
 
-    ind_groups = int(ev.get("independence_groups") or 0)
-    ind_groups_str = f"{ind_groups} Farklı Yayın Grubu" if ind_groups >= 2 else "Tek Yayın Grubu"
+    ind_groups_str = coverage_text(ev, articles)
 
     is_square = ratio in ("1:1", "square")
     width = 800
@@ -658,10 +688,8 @@ def render_evidence_card_svg(
     for c in claims[:claim_count_limit]:
         c_status = c.get("evidence_status", "unverified")
         c_color = status_color_map.get(c_status, DARK["color-unverified"])
-        raw_text = str(c.get("claim_text", "")).strip()
-        max_len = 80 if is_square else 75
-        c_text = escape(raw_text[:max_len] + ("…" if len(raw_text) > max_len else ""))
-        c_tag = status_label_map.get(c_status, "BİLGİ")
+        c_text = escape(clip(str(c.get("claim_text") or ""), 76))
+        c_tag = status_label(c)
         claim_svg_elements.append(
             f'<g transform="translate(40, {y_pos})">'
             f'<rect x="0" y="0" width="720" height="{step_y - 10}" rx="8" fill="{surface}" fill-opacity="0.6" stroke="{border}" stroke-width="1" />'
@@ -677,10 +705,10 @@ def render_evidence_card_svg(
         extra_section = f"""
   <g transform="translate(40, 520)">
     <rect x="0" y="0" width="720" height="150" rx="10" fill="{surface}" stroke="{border}" stroke-width="1" />
-    <text x="24" y="32" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" letter-spacing="1" fill="{accent}">TEYİT HAVUZU VE METRİK DAĞILIMI</text>
-    <text x="24" y="65" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="{fg}">• Bağımsızlık Durumu: <tspan font-weight="700" fill="{badge_color}">{ind_groups_str}</tspan></text>
-    <text x="24" y="95" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="{fg}">• Kaynak Dağılımı: <tspan fill="{fg_muted}">{src_str}</tspan></text>
-    <text x="24" y="125" font-family="system-ui, -apple-system, sans-serif" font-size="12" fill="{fg_subtle}">• Doğrulama İmzası: <tspan font-family="ui-monospace, monospace" fill="{fg_muted}">SHA256:{sha_fingerprint}</tspan></text>
+    <text x="24" y="32" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" letter-spacing="1" fill="{accent}">KAPSAM VE KAYNAKLAR</text>
+    <text x="24" y="65" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="{fg}">• Kapsam: <tspan font-weight="700" fill="{fg}">{ind_groups_str}</tspan></text>
+    <text x="24" y="95" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="{fg}">• Kaynaklar: <tspan fill="{fg_muted}">{src_str}</tspan></text>
+    <text x="24" y="125" font-family="system-ui, -apple-system, sans-serif" font-size="12" fill="{fg_subtle}">• İçerik özeti: <tspan font-family="ui-monospace, monospace" fill="{fg_muted}">SHA256 {sha_fingerprint}</tspan></text>
   </g>
 """
 
@@ -701,7 +729,7 @@ def render_evidence_card_svg(
 
   <!-- Üst Başlık & Mühür -->
   <g transform="translate(40, 36)">
-    <text font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" letter-spacing="1.5" fill="{accent}">POLİTİKDESK · DOĞRULANMIŞ İSTİHBARAT KARTI</text>
+    <text font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" letter-spacing="1.5" fill="{accent}">POLİTİKDESK · KANIT KARTI</text>
     <rect x="560" y="-14" width="160" height="28" rx="6" fill="url(#badgeGrad)" stroke="{badge_color}" stroke-width="1" />
     <text x="640" y="4" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="{badge_color}">{badge_text}</text>
   </g>
@@ -709,15 +737,15 @@ def render_evidence_card_svg(
   <!-- Olay Başlığı & KPI Şeridi -->
   <g transform="translate(40, 78)">
     <text font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="700" fill="{fg}">
-      <tspan x="0" dy="0">{ev_title[:70]}</tspan>
-      {"<tspan x='0' dy='22'>" + ev_title[70:140] + "</tspan>" if len(ev_title) > 70 else ""}
+      <tspan x="0" dy="0">{title_lines[0] if title_lines else ""}</tspan>
+      {f'<tspan x="0" dy="22">{title_lines[1]}</tspan>' if len(title_lines) > 1 else ""}
     </text>
-    <text x="0" y="48" font-family="system-ui, -apple-system, sans-serif" font-size="11" fill="{fg_muted}">Gündem Ağırlığı: <tspan font-weight="700" fill="{fg}">{salience}/90</tspan> · <tspan fill="{fg}">{len(articles)} Kaynak</tspan> · <tspan fill="{fg}">{ind_groups_str}</tspan></text>
+    <text x="0" y="48" font-family="system-ui, -apple-system, sans-serif" font-size="11" fill="{fg_muted}">Önem skoru: <tspan font-weight="700" fill="{fg}">{score_label}</tspan> (doğruluk ölçüsü değildir) · <tspan fill="{fg}">{ind_groups_str}</tspan></text>
   </g>
 
   <line x1="40" y1="140" x2="760" y2="140" stroke="{border}" stroke-width="1" />
 
-  <!-- Doğrulanmış İddialar -->
+  <!-- İddialar, her biri kendi kanıt durumuyla -->
   {"".join(claim_svg_elements)}
 
   <!-- Ek Bilgi (1:1 ise) -->
@@ -726,8 +754,8 @@ def render_evidence_card_svg(
   <!-- Alt Bilgi / Provenance -->
   <g transform="translate(40, {footer_y})">
     <line x1="0" y1="-14" x2="720" y2="-14" stroke="{border}" stroke-width="1" />
-    <text font-family="system-ui, -apple-system, sans-serif" font-size="11" fill="{fg_subtle}">Doğrulama İmzası: <tspan font-family="ui-monospace, monospace">{sha_fingerprint}</tspan> · Kaynak: {src_names[0] if src_names else 'Resmî'}</text>
-    <text x="720" y="0" text-anchor="end" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="{accent}">politikdesk.com</text>
+    <text font-family="system-ui, -apple-system, sans-serif" font-size="11" fill="{fg_subtle}">Özet <tspan font-family="ui-monospace, monospace">{sha_fingerprint}</tspan> · {src_str}</text>
+    <text x="720" y="0" text-anchor="end" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="{accent}">PolitikDesk #{ev.get("id", "")}</text>
   </g>
 </svg>"""
     return svg
@@ -834,33 +862,36 @@ def export_event_dossier(
         lines = [
             f"POLİTİKDESK KANIT DOSYASI: {ev['title']}",
             "=" * 60,
-            f"Olay No: #{ev['id']} | Kaynak Sayısı: {len(articles)} | İddia Sayısı: {len(claims)}",
+            f"Olay No: #{ev['id']} | {coverage_text(ev, articles)} | {len(claims)} iddia",
+            score_text(ev),
             "",
             "İDDİALAR VE KANIT DURUMLARI:",
         ]
         for c in claims:
-            lines.append(f"- [{c['evidence_status'].upper()}] {c['claim_text']}")
+            lines.append(f"- [{status_label(c)}] {c['claim_text']}")
         lines.append("")
         lines.append("KAYNAKLAR:")
         for a in articles:
-            lines.append(f"- {a.get('source_name')} ({a.get('tier', 'T2')})")
+            tier = f" (T{a['tier']})" if a.get("tier") else ""
+            lines.append(f"- {a.get('source_name')}{tier}: {a.get('title', '')}")
         return PlainTextResponse("\n".join(lines), media_type="text/plain; charset=utf-8")
 
     # Markdown / Factsheet
     md_lines = [
         f"# {ev['title']}",
         "",
-        f"> **PolitikDesk Doğrulanmış İstihbarat Dosyası #{ev['id']}**",
-        f"> Gündem Skoru: {ev.get('salience_score', 0)}/90 · Bağımsız Kaynak: {len(articles)}",
+        f"> **PolitikDesk Kanıt Dosyası #{ev['id']}**",
+        f"> {coverage_text(ev, articles)} · {score_text(ev)}",
         "",
-        "## Doğrulanmış İddialar ve Kanıt Zinciri",
+        "## İddialar ve Kanıt Durumu",
         "",
     ]
     for c in claims:
-        status_tag = STATUS_LABELS.get(c["evidence_status"], c["evidence_status"])
-        md_lines.append(f"* **[{status_tag}]:** {c['claim_text']}")
+        md_lines.append(f"* **[{status_label(c)}]:** {c['claim_text']}")
+    if not claims:
+        md_lines.append("Bu olaydan henüz iddia çıkarılmadı.")
 
-    md_lines.extend(["", "## Kaynakça", ""])
+    md_lines.extend(["", EVIDENCE_NOTE, "", "## Kaynakça", ""])
     for a in articles:
         md_lines.append(f"* **{a.get('source_name')}** ({a.get('title', '')})")
 
@@ -872,7 +903,7 @@ def export_event_dossier(
 def get_stance_diff(
     actor_name: str | None = None,
     shift_type: str | None = None,
-    limit: int = 20,
+    limit: PageLimit = 20,
 ) -> dict[str, Any]:
     """Siyasi beyanlar ile TBMM tutanakları ve Resmî Gazete kararları arasındaki söylem değişimini döner."""
     from politikdesk.political_memory.shift_store import for_actor, list_all
@@ -970,8 +1001,10 @@ def get_event_omnichannel(event_id: int) -> dict[str, Any]:
     """Bir olay için 4 platformluk omnichannel yayın paketini döner."""
     from politikdesk.editorial.omnichannel import build_omnichannel_package_from_event
 
-    pkg = build_omnichannel_package_from_event(event_id)
-    return pkg.to_dict()
+    try:
+        return build_omnichannel_package_from_event(event_id).to_dict()
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Olay bulunamadı.") from exc
 
 
 @router.get("/drafts/{draft_id}/omnichannel")
@@ -984,13 +1017,21 @@ def get_draft_omnichannel(draft_id: int) -> dict[str, Any]:
     if not draft:
         raise HTTPException(status_code=404, detail="Taslak bulunamadı.")
 
-    pkg = build_omnichannel_package_from_event(
-        event_id=draft["event_id"],
-        draft_id=draft_id,
-        custom_title=draft.get("title"),
-        custom_body=draft.get("body"),
-    )
-    return pkg.to_dict()
+    # Paket yayına hazır metindir; yayın köprüsüyle AYNI kapıdan geçer ve
+    # düzenlenmiş son metni taşır.
+    try:
+        text = service.publish_payload(draft_id)["text"]
+    except GroundingBlocked as blocked:
+        raise HTTPException(status_code=409, detail=blocked.as_dict()) from blocked
+
+    try:
+        return build_omnichannel_package_from_event(
+            event_id=draft["event_id"], draft_id=draft_id, custom_body=text
+        ).to_dict()
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=404, detail="Taslağın olayı başka bir olaya birleştirilmiş."
+        ) from exc
 
 
 # -------------------------------------------------------- Telegram ve Otomatik Taslak API Uçları

@@ -229,7 +229,7 @@ def resolve_entities(question: str, *, limit: int = 6) -> list[ResolvedEntity]:
             cur.execute(
                 """
                 SELECT id, canonical_name, entity_type FROM entities
-                 WHERE canonical_name ~* ('\\m' || %s)
+                 WHERE pd_fold(canonical_name) ~ ('\\m' || pd_fold(%s))
                  ORDER BY is_key_entity DESC,
                           length(canonical_name) DESC
                  LIMIT %s

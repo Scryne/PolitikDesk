@@ -35,7 +35,7 @@ def test_generate_event_svg_card_content() -> None:
     assert "<svg" in svg
     assert "</svg>" in svg
     assert "POLITIK" in svg
-    assert "TEYİTLİ &amp; DOĞRULANDI" in svg or "TEYİTLİ" in svg
+    assert "GÜÇLÜ TEYİTLİ" in svg
     assert "TCMB" in svg
     assert "viewBox=\"0 0 1200 675\"" in svg
 
@@ -54,7 +54,7 @@ def test_generate_event_svg_card_contradicted() -> None:
         }
     ]
     svg = generate_event_svg_card(event, claims)
-    assert "ÇELİŞKİLİ BEYAN" in svg
+    assert "ÇELİŞKİLİ" in svg
 
 
 def test_event_card_svg_endpoint_mock(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -27,6 +27,7 @@ from politikdesk.ingestion.adapters.base import FailureRecorder, registry
 from politikdesk.ingestion.http import HttpClient
 from politikdesk.ingestion.models import RawItem
 from politikdesk.observability import get_logger
+from politikdesk.turkce import fold_tr
 
 log = get_logger(__name__)
 
@@ -401,7 +402,7 @@ def extract_period_from_title(title: str) -> datetime | None:
     match = re.search(r"([A-Za-zÇĞİÖŞÜçğıöşü]+)\s+(\d{4})", title)
     if not match:
         return None
-    month = _TR_MONTHS.get(match.group(1).casefold())
+    month = _TR_MONTHS.get(fold_tr(match.group(1)))
     if not month:
         return None
     year = int(match.group(2))

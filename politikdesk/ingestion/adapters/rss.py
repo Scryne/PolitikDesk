@@ -20,6 +20,7 @@ from politikdesk.ingestion.adapters.base import FailureRecorder, registry
 from politikdesk.ingestion.http import HttpClient
 from politikdesk.ingestion.models import RawItem
 from politikdesk.observability import get_logger
+from politikdesk.turkce import fold_tr
 
 log = get_logger(__name__)
 
@@ -55,7 +56,7 @@ class RssAdapter(FailureRecorder):
         self.feed_urls = [feed_url, *(extra_feeds or [])]
         self.base_url = base_url
         self.http = http or HttpClient()
-        self.keyword_filter = [k.casefold() for k in (keyword_filter or [])]
+        self.keyword_filter = [fold_tr(k) for k in (keyword_filter or [])]
         self.max_items = max_items
 
     def fetch(self) -> list[RawItem]:
@@ -146,7 +147,7 @@ class RssAdapter(FailureRecorder):
     def _passes_keyword_filter(self, item: RawItem) -> bool:
         if not self.keyword_filter:
             return True
-        haystack = f"{item.title} {item.summary or ''}".casefold()
+        haystack = fold_tr(f"{item.title} {item.summary or ''}")
         return any(keyword in haystack for keyword in self.keyword_filter)
 
 

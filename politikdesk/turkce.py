@@ -29,6 +29,24 @@ def fold_tr(text: str) -> str:
     return normalized.replace("İ", "i").replace("I", "ı").casefold()
 
 
+_SEARCH_FOLD: Final[dict[int, int]] = str.maketrans("İIıŞĞÜÖÇÂÎÛ", "iiişğüöçâîû")
+
+
+def fold_search(text: str) -> str:
+    """Arama biçimi: İ I ı i tek harfe iner. SQL'deki `pd_fold` ile AYNI kural."""
+    return unicodedata.normalize("NFC", text).translate(_SEARCH_FOLD).lower()
+
+
+def escape_like(text: str) -> str:
+    """LIKE / ILIKE kalıbındaki özel karakterleri harf yapar."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def like_pattern(text: str) -> str:
+    """`pd_fold(sütun) LIKE %s` için kalıp."""
+    return f"%{escape_like(fold_search(text.strip()))}%"
+
+
 def upper_tr(text: str) -> str:
     return text.replace("i", "İ").replace("ı", "I").upper()
 
@@ -54,7 +72,10 @@ def short_datetime(moment: datetime) -> str:
 __all__ = [
     "MONTHS_LONG",
     "MONTHS_SHORT",
+    "escape_like",
+    "fold_search",
     "fold_tr",
+    "like_pattern",
     "local",
     "long_date",
     "short_datetime",

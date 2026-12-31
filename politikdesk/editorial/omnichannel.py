@@ -14,8 +14,10 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from politikdesk.db import connection
-from politikdesk.editorial.social_publisher import evaluate_social_safety_gate
+from politikdesk.editorial.social_publisher import evaluate_social_safety_gate, format_x_thread
 from politikdesk.observability import get_logger
+from politikdesk.turkce import fold_tr
+from politikdesk.web.export_formats import public_event_url, status_label
 
 log = get_logger(__name__)
 
@@ -63,15 +65,16 @@ def check_anti_repetition(
 ) -> RepetitionAlert:
     """Son 30 gündeki taslaklarla benzerlik karşılaştırması yapar."""
     sql = """
-        SELECT d.id, d.title, d.created_at,
+        SELECT d.id, e.title, d.created_at,
                EXTRACT(DAY FROM (now() - d.created_at))::int AS days_ago
-        FROM drafts d
+        FROM drafts d JOIN events e ON e.id = d.event_id
         WHERE d.created_at >= now() - make_interval(days => %s)
-          AND (%s IS NULL OR d.event_id != %s)
+          AND (%s::bigint IS NULL OR d.event_id != %s)
+          AND COALESCE(d.user_action, '') NOT IN ('rejected', 'regenerated')
         ORDER BY d.created_at DESC
         LIMIT 50
     """
-    title_words = set(title.casefold().split())
+    title_words = set(fold_tr(title).split())
 
     try:
         with connection() as conn, conn.cursor() as cur:
@@ -87,7 +90,7 @@ def check_anti_repetition(
 
     for r in rows:
         past_title = r.get("title") or ""
-        past_words = set(past_title.casefold().split())
+        past_words = set(fold_tr(past_title).split())
         if not past_words or not title_words:
             continue
         intersection = title_words.intersection(past_words)
@@ -110,44 +113,16 @@ def check_anti_repetition(
     return RepetitionAlert(
         is_duplicate_risk=False,
         similarity_score=0.0,
-        warning_message="Taze içerik; son 30 günde benzer taslak tespit edilmedi.",
+        warning_message=f"Son {days_window} günde benzer başlıklı taslak yok.",
     )
 
 
-def format_x_thread(
-    title: str,
-    lead: str,
-    claims: list[dict[str, Any]],
-    event_id: int,
-    *,
-    base_url: str = "https://politikdesk.com",
-    max_tweet_len: int = 280,
-) -> list[str]:
-    """X (Twitter) için numaralandırılmış, kancalı thread dizisi."""
-    tweets: list[str] = []
-    event_url = f"{base_url}/event/{event_id}"
+def _event_link(event_id: int, base_url: str | None) -> str | None:
+    return f"{base_url.rstrip('/')}/event/{event_id}" if base_url else public_event_url(event_id)
 
-    # Tweet 1: Hook + Lede + Kanıt Kütüğü Linki
-    t1 = f"📌 {title}\n\n{lead[:140]}...\n\n🔗 Kanıt Kütüğü: {event_url}"
-    tweets.append(t1[:max_tweet_len])
 
-    # Atomik İddialar
-    for idx, c in enumerate(claims, 1):
-        status = c.get("evidence_status", "single_source")
-        badge = (
-            "🟢 [Teyitli]"
-            if status == "strongly_corroborated"
-            else ("🟡 [Kısmi Teyit]" if status == "partially_corroborated" else "⚪ [Beyan]")
-        )
-        claim_text = c.get("claim_text", "").strip()
-        speaker = c.get("speaker", "").strip()
-        speaker_str = f"{speaker}: " if speaker else ""
-        src = c.get("source", "Resmî Kaynak")
-
-        tweet_body = f"{idx}/{len(claims)} {badge} {speaker_str}“{claim_text}”\n\n📌 Kaynak: {src}"
-        tweets.append(tweet_body[:max_tweet_len])
-
-    return tweets
+def _claim_text(claim: dict[str, Any]) -> tuple[str, str]:
+    return str(claim.get("claim_text") or "").strip(), str(claim.get("speaker") or "").strip()
 
 
 def format_linkedin_post(
@@ -156,39 +131,18 @@ def format_linkedin_post(
     claims: list[dict[str, Any]],
     event_id: int,
     *,
-    base_url: str = "https://politikdesk.com",
+    base_url: str | None = None,
 ) -> str:
-    """LinkedIn için yönetici seviyesinde analitik makale formatı."""
-    event_url = f"{base_url}/event/{event_id}"
-    lines = [
-        f"🔍 ANALİZ & POLİTİKA İSTİHBARATI: {title}",
-        "",
-        "Özet Değerlendirme:",
-        lead,
-        "",
-        "📊 Öne Çıkan Bulgular ve Teyit Durumu:",
-    ]
-
-    for _idx, c in enumerate(claims, 1):
-        status = c.get("evidence_status", "single_source")
-        if status == "strongly_corroborated":
-            status_label = "✅ Doğrulandı"
-        elif status == "partially_corroborated":
-            status_label = "⚠️ Kısmen Doğrulandı"
-        else:
-            status_label = "ℹ️ Beyan / İddia"
-
-        claim_text = c.get("claim_text", "").strip()
-        speaker = c.get("speaker", "").strip()
-        speaker_str = f" ({speaker})" if speaker else ""
-        lines.append(f"• [{status_label}]{speaker_str}: {claim_text}")
-
-    lines.extend([
-        "",
-        f"📌 Doğruluk ve Kanıt Matrisi Detayları: {event_url}",
-        "",
-        "#PolitikDesk #SiyasiHafıza #Ekonomi #Teyit #VeriGazeteciligi #PolitikaAnalizi",
-    ])
+    """LinkedIn bilgi notu: özet, iddialar ve kanıt durumları."""
+    lines = [title, "", "Özet:", lead, "", "İddialar ve kanıt durumu:"]
+    for c in claims:
+        text, speaker = _claim_text(c)
+        lines.append(f"• [{status_label(c)}]{f' {speaker}:' if speaker else ''} {text}")
+    if not claims:
+        lines.append("• Bu olaydan henüz iddia çıkarılmadı.")
+    if url := _event_link(event_id, base_url):
+        lines += ["", f"Kanıt kütüğü: {url}"]
+    lines += ["", "#PolitikDesk"]
     return "\n".join(lines)
 
 
@@ -198,32 +152,15 @@ def format_telegram_note(
     claims: list[dict[str, Any]],
     event_id: int,
     *,
-    base_url: str = "https://politikdesk.com",
+    base_url: str | None = None,
 ) -> str:
     """Telegram / WhatsApp için hızlı okunabilir bülten bilgi notu."""
-    event_url = f"{base_url}/event/{event_id}"
-    lines = [
-        f"⚡ *{title}*",
-        "",
-        f"_{lead}_",
-        "",
-        "*Önemli Maddeler:*",
-    ]
-
-    for _idx, c in enumerate(claims, 1):
-        status = c.get("evidence_status", "single_source")
-        icon = (
-            "🟢"
-            if status == "strongly_corroborated"
-            else ("🟡" if status == "partially_corroborated" else "⚪")
-        )
-        claim_text = c.get("claim_text", "").strip()
-        lines.append(f"{icon} {claim_text}")
-
-    lines.extend([
-        "",
-        f"👉 [Kanıt Kütüğü ve Metrikler]({event_url})",
-    ])
+    lines = [f"*{title}*", "", f"_{lead}_", "", "*İddialar ve kanıt durumu:*"]
+    lines += [f"• [{status_label(c)}] {_claim_text(c)[0]}" for c in claims]
+    if not claims:
+        lines.append("• Bu olaydan henüz iddia çıkarılmadı.")
+    if url := _event_link(event_id, base_url):
+        lines += ["", f"[Kanıt kütüğü]({url})"]
     return "\n".join(lines)
 
 
@@ -233,37 +170,24 @@ def format_newsletter_markdown(
     claims: list[dict[str, Any]],
     event_id: int,
     *,
-    base_url: str = "https://politikdesk.com",
+    base_url: str | None = None,
 ) -> str:
-    """Newsletter / E-posta bülteni için zengin Markdown formatı."""
-    event_url = f"{base_url}/event/{event_id}"
+    """Newsletter / E-posta bülteni için Markdown formatı."""
     lines = [
         f"# {title}",
         "",
-        f"> **Giriş:** {lead}",
+        f"> {lead}",
         "",
-        "## Doğrulanan Olay ve Kanıt Matrisi",
+        "## İddialar ve kanıt durumu",
         "",
         "| # | İddia / Beyan | Konuşmacı | Kanıt Durumu |",
         "|---|---|---|---|",
     ]
-
     for idx, c in enumerate(claims, 1):
-        status = c.get("evidence_status", "single_source")
-        badge = (
-            "🟢 Teyitli"
-            if status == "strongly_corroborated"
-            else ("🟡 Kısmi Teyit" if status == "partially_corroborated" else "⚪ Beyan")
-        )
-        claim_text = c.get("claim_text", "").strip().replace("|", "/")
-        speaker = (c.get("speaker") or "-").replace("|", "/")
-        lines.append(f"| {idx} | {claim_text} | {speaker} | {badge} |")
-
-    lines.extend([
-        "",
-        f"Bu analiz [PolitikDesk Editoryal Masası]({event_url}) "
-        "tarafından nesnel ve teyitli kaynaklardan derlenmiştir.",
-    ])
+        text, speaker = (part.replace("|", "/").replace("\n", " ") for part in _claim_text(c))
+        lines.append(f"| {idx} | {text} | {speaker or '—'} | {status_label(c)} |")
+    url = _event_link(event_id, base_url)
+    lines += ["", f"[Kanıt kütüğü]({url})" if url else "Kaynak: PolitikDesk kanıt kütüğü"]
     return "\n".join(lines)
 
 
@@ -274,38 +198,40 @@ def build_omnichannel_package_from_event(
     custom_title: str | None = None,
     custom_body: str | None = None,
 ) -> OmnichannelPackage:
-    """Bir olay veya taslak için 4 platformluk yayın paketini üretir."""
-    # Olay ve iddiaları veritabanından çek
+    """Bir olay veya taslak için 4 platformluk yayın paketini üretir.
+
+    Olay yoksa `LookupError`: içeriği olmayan bir pakete başlık uydurulmaz.
+    Veritabanı hatası yutulmaz; "olay yok" ile "okunamadı" ayrı şeylerdir.
+    """
     sql = """
         SELECT e.id, e.title, e.summary,
-               COALESCE(json_agg(json_build_object(
+               COALESCE((SELECT json_agg(json_build_object(
                    'claim_text', c.claim_text,
                    'speaker', c.speaker,
                    'claim_type', c.claim_type,
-                   'evidence_status', c.evidence_status
-               )) FILTER (WHERE c.id IS NOT NULL), '[]'::json) AS claims_json
+                   'evidence_status', c.evidence_status,
+                   'source_names', ARRAY(
+                       SELECT DISTINCT s.name FROM evidence ev
+                       JOIN articles a ON a.id = ev.article_id
+                       JOIN sources s ON s.id = a.source_id
+                       WHERE ev.claim_id = c.id AND ev.stance = 'supports')
+               ) ORDER BY CASE c.evidence_status
+                   WHEN 'strongly_corroborated' THEN 0 WHEN 'attribution_verified' THEN 1
+                   WHEN 'partially_corroborated' THEN 2 WHEN 'contradicted' THEN 3
+                   WHEN 'single_source' THEN 4 ELSE 5 END, c.id)
+                 FROM claims c WHERE c.event_id = e.id), '[]'::json) AS claims_json
         FROM events e
-        LEFT JOIN claims c ON c.event_id = e.id
-        WHERE e.id = %s
-        GROUP BY e.id, e.title, e.summary
+        WHERE e.id = %s AND e.merged_into_id IS NULL
     """
-    row = None
-    try:
-        with connection() as conn, conn.cursor() as cur:
-            cur.execute(sql, (event_id,))
-            row = cur.fetchone()
-    except Exception as exc:
-        log.warning("omnichannel_fetch_event_failed", event_id=event_id, error=str(exc))
-
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute(sql, (event_id,))
+        row = cur.fetchone()
     if not row:
-        title = str(custom_title or f"Politik Gelişme #{event_id}")
-        lead = str(custom_body or "Olay detayları yükleniyor...")
-        claims_list: list[dict[str, Any]] = []
-    else:
-        title = str(custom_title or row.get("title") or f"Politik Gelişme #{event_id}")
-        lead = str(custom_body or row.get("summary") or row.get("title") or "")
-        claims_raw = row.get("claims_json")
-        claims_list = claims_raw if isinstance(claims_raw, list) else []
+        raise LookupError(f"Olay yok: {event_id}")
+
+    title = str(custom_title or row["title"])
+    lead = str(custom_body or row["summary"] or row["title"])
+    claims_list: list[dict[str, Any]] = row["claims_json"] or []
 
     # Formatlamalar
     x_thread = format_x_thread(title, lead, claims_list, event_id)
@@ -315,7 +241,19 @@ def build_omnichannel_package_from_event(
 
     # Güvenlik kapısı denetimi
     combined_text = f"{title} {lead} " + " ".join(x_thread)
-    gate = evaluate_social_safety_gate(combined_text)
+    # Metin bütün iddiaları taşır; kapı en zayıf olanına göre karar verir.
+    weak = [
+        c
+        for c in claims_list
+        if c.get("evidence_status") in ("unverified", "contradicted")
+        and c.get("claim_type") != "attribution"
+    ]
+    top = (weak or claims_list or [{}])[0]
+    gate = evaluate_social_safety_gate(
+        combined_text,
+        evidence_status=str(top.get("evidence_status") or "unverified"),
+        is_attribution=top.get("claim_type") == "attribution",
+    )
 
     # Dejavu / Tekrar koruması
     rep_alert = check_anti_repetition(title, lead, event_id=event_id)

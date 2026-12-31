@@ -2,8 +2,15 @@
 
 Bir siyasi aktörün (veya kurumun) belirli politika başlıklarındaki geçmiş
 beyanlarını, vaatlerini ve açıklamalarını farklı zaman dilimlerine göre (örn.
-2023 vs 2024 vs 2026, seçim öncesi vs seçim sonrası) yan yana getirir ve
-söylem tutarlılığını/değişimini analiz eder.
+2023 vs 2024 vs 2026, seçim öncesi vs seçim sonrası) yan yana getirir.
+
+⛔ İki kural (ADR-010):
+  * Aktöre yalnız KENDİ beyanı yazılır (`attribution_strength == "strong"`).
+    Adının geçtiği ama sahibi belirlenemeyen ifadeler `mentions` altında ayrı
+    durur; "beyanı" sayılmaz ve hükme girmez.
+  * Görüş değişikliği ve tutarlılık HÜKMÜ yayın kapısına bağlıdır. Kelime
+    kalıbından çıkan kutup iki beyanın aynı konuda olduğunu göstermez; kapı
+    kapalıyken skor da hüküm de üretilmez, beyanlar yorumsuz yan yana durur.
 """
 
 from __future__ import annotations
@@ -15,7 +22,9 @@ from typing import Any
 
 from politikdesk.db import connection
 from politikdesk.observability import get_logger
+from politikdesk.political_memory import shift_store
 from politikdesk.political_memory.service import get_actor_memory
+from politikdesk.turkce import fold_tr
 
 log = get_logger(__name__)
 
@@ -74,10 +83,14 @@ class StatementComparisonResult:
     earlier_statements: list[TemporalStatement] = field(default_factory=list)
     later_statements: list[TemporalStatement] = field(default_factory=list)
     undated_statements: list[TemporalStatement] = field(default_factory=list)
+    # Aktörün adının geçtiği ama ona ait olduğu gösterilemeyen ifadeler.
+    mentions: list[TemporalStatement] = field(default_factory=list)
+    verdict_available: bool = False
     shift_detected: bool = False
     shift_summary: str = ""
     shift_confidence: float = 0.0
-    consistency_score: float = 1.0  # 1.0 = tam tutarlı, 0.0 = tam çelişki
+    # 1.0 = tam tutarlı, 0.0 = tam çelişki; None = ölçülmedi.
+    consistency_score: float | None = None
     evidence_matrix: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -89,10 +102,14 @@ class StatementComparisonResult:
             "earlier_statements": [s.to_dict() for s in self.earlier_statements],
             "later_statements": [s.to_dict() for s in self.later_statements],
             "undated_statements": [s.to_dict() for s in self.undated_statements],
+            "mentions": [s.to_dict() for s in self.mentions],
+            "verdict_available": self.verdict_available,
             "shift_detected": self.shift_detected,
             "shift_summary": self.shift_summary,
             "shift_confidence": round(self.shift_confidence, 2),
-            "consistency_score": round(self.consistency_score, 2),
+            "consistency_score": (
+                None if self.consistency_score is None else round(self.consistency_score, 2)
+            ),
             "evidence_matrix": self.evidence_matrix,
         }
 
@@ -102,7 +119,7 @@ def detect_polarity(text: str, claim_type: str = "factual") -> str:
     if claim_type == "promise":
         return "promise"
 
-    lowered = text.casefold()
+    lowered = fold_tr(text)
     for pat in _OPPOSE_PATTERNS:
         if re.search(pat, lowered):
             return "oppose"
@@ -139,16 +156,17 @@ def _parse_year(dt_str: str | None) -> int | None:
 def get_tracked_actors() -> list[str]:
     """Sistemde bellek kaydı veya iddiaları bulunan popüler siyasi aktörler."""
     sql = """
-        SELECT DISTINCT COALESCE(speaker, canonical_name) AS actor
+        SELECT actor
         FROM (
-            SELECT speaker, NULL AS canonical_name
-            FROM claims WHERE speaker IS NOT NULL AND speaker != ''
+            SELECT speaker AS actor, count(*) AS n FROM claims
+            WHERE speaker IS NOT NULL GROUP BY speaker
             UNION ALL
-            SELECT NULL, canonical_name
-            FROM entities WHERE entity_type IN ('person', 'institution')
+            SELECT canonical_name, 0 FROM entities
+            WHERE entity_type IN ('person', 'institution')
         ) sub
-        WHERE actor IS NOT NULL AND length(actor) > 2
-        ORDER BY actor ASC
+        WHERE length(trim(actor)) > 2
+        GROUP BY actor
+        ORDER BY sum(n) DESC, actor ASC
         LIMIT 100
     """
     actors: list[str] = []
@@ -157,8 +175,8 @@ def get_tracked_actors() -> list[str]:
             cur.execute(sql)
             rows = cur.fetchall()
             actors = [r["actor"] for r in rows if isinstance(r, dict) and r.get("actor")]
-    except Exception:  # noqa: BLE001
-        actors = []
+    except Exception as exc:  # noqa: BLE001
+        log.warning("comparison_actor_list_failed", error=type(exc).__name__)
 
     return actors or [
         "Recep Tayyip Erdoğan",
@@ -212,20 +230,24 @@ def compare_actor_statements(
     later_statements: list[TemporalStatement] = []
     undated_statements: list[TemporalStatement] = []
 
-    topic_fold = topic.casefold().strip() if topic else ""
+    mentions: list[TemporalStatement] = []
+
+    topic_fold = fold_tr(topic).strip() if topic else ""
 
     for m in memories:
         # Konu filtresi varsa denetle
         if topic_fold:
             matches_topic = (
-                topic_fold in m.claim_text.casefold()
-                or topic_fold in m.event_title.casefold()
-                or any(topic_fold in t.casefold() for t in m.topic_tags)
+                topic_fold in fold_tr(m.claim_text)
+                or topic_fold in fold_tr(m.event_title)
+                or any(topic_fold in fold_tr(t) for t in m.topic_tags)
             )
             # Standart topic keyword eşleşmesi
             if not matches_topic:
                 keywords = TOPIC_KEYWORDS.get(topic_fold, ())
-                matches_topic = any(kw.casefold() in m.claim_text.casefold() for kw in keywords)
+                matches_topic = any(
+                    re.search(rf"\b{re.escape(kw)}", fold_tr(m.claim_text)) for kw in keywords
+                )
             if not matches_topic:
                 continue
 
@@ -245,7 +267,7 @@ def compare_actor_statements(
             date_str=date_str,
             year=year,
             claim_text=m.claim_text,
-            speaker=m.speaker or actor_name,
+            speaker=m.speaker or "",
             event_title=m.event_title,
             evidence_status=m.evidence_status,
             topic_tags=m.topic_tags,
@@ -254,7 +276,9 @@ def compare_actor_statements(
             attribution_strength=m.attribution_strength,
         )
 
-        if year is None:
+        if m.attribution_strength != "strong":
+            mentions.append(stmt)
+        elif year is None:
             undated_statements.append(stmt)
         elif year < split_year:
             earlier_statements.append(stmt)
@@ -266,56 +290,50 @@ def compare_actor_statements(
     later_statements.sort(key=lambda s: s.date_str)
     undated_statements.sort(key=lambda s: s.claim_id)
 
-    # Söylem kayması ve tutarlılık hesaplama
+    # Söylem kayması ve tutarlılık hükmü — yalnız yayın kapısı açıkken.
     shift_detected = False
-    shift_summary = "İki dönem arasında belirgin bir söylem çelişkisi tespit edilmedi."
     shift_confidence = 0.0
-    consistency = 1.0
+    consistency: float | None = None
+    verdict = shift_store.PUBLISH_GATE_OPEN and bool(topic_fold)
 
-    earlier_polarities = [
-        s.stance_polarity for s in earlier_statements if s.stance_polarity != "neutral"
-    ]
-    later_polarities = [
-        s.stance_polarity for s in later_statements if s.stance_polarity != "neutral"
-    ]
+    earlier_polarities = {s.stance_polarity for s in earlier_statements} - {"neutral"}
+    later_polarities = {s.stance_polarity for s in later_statements} - {"neutral"}
+    counts = (
+        f"{split_year} öncesinden {len(earlier_statements)}, "
+        f"{split_year} ve sonrasından {len(later_statements)} beyan"
+    )
 
-    if earlier_polarities and later_polarities:
-        has_oppose_to_support = ("oppose" in earlier_polarities and "support" in later_polarities)
-        has_support_to_oppose = ("support" in earlier_polarities and "oppose" in later_polarities)
-        has_promise_to_fail = ("promise" in earlier_polarities and "oppose" in later_polarities)
-
-        if has_oppose_to_support or has_support_to_oppose or has_promise_to_fail:
-            shift_detected = True
-            shift_confidence = 0.85
-            consistency = 0.35
-            if has_oppose_to_support:
-                shift_summary = (
-                    f"{actor_name}, {split_year} öncesinde eleştirdiği/karşı çıktığı politikayı "
-                    f"{split_year} sonrasında destekleyen veya uygulayan beyanlarda bulunmuştur."
-                )
-            elif has_support_to_oppose:
-                shift_summary = (
-                    f"{actor_name}, {split_year} öncesinde savunduğu veya vaat ettiği politikaya "
-                    f"{split_year} sonrasında karşıt yönde açıklamalar yapmıştır."
-                )
-            else:
-                shift_summary = (
-                    f"{actor_name} tarafından verilen vaatlerle sonraki dönem beyanları arasında "
-                    "politika eksenli ayrışma görülmektedir."
-                )
-        else:
-            shift_confidence = 0.75
-            consistency = 0.90
-            shift_summary = (
-                f"{actor_name} her iki zaman diliminde de tutarlı bir söylem çizgisi sürdürmüştür."
-            )
-    elif not earlier_statements or not later_statements:
+    if not earlier_statements or not later_statements:
+        verdict = False
         undated_note = f" (Tarihsiz: {len(undated_statements)} beyan)" if undated_statements else ""
         shift_summary = (
-            f"Seçilen filtrelerde karşılaştırma için yeterli iki taraflı veri bulunamadı "
-            f"({split_year} öncesi: {len(earlier_statements)}, "
-            f"sonrası: {len(later_statements)} beyan{undated_note})."
+            f"Karşılaştırma için iki dönemde de beyan gerekiyor: {counts}{undated_note}."
         )
+    elif not verdict:
+        shift_summary = (
+            f"{counts} yan yana gösteriliyor. Görüş değişikliği ve tutarlılık hükmü "
+            "üretilmiyor; bu analizin yayın kapısı kapalı (ADR-010)."
+        )
+    elif earlier_polarities and later_polarities:
+        if "oppose" in earlier_polarities and "support" in later_polarities:
+            shift_detected = True
+            shift_summary = (
+                f"{actor_name}, {split_year} öncesinde karşı çıktığı politikayı "
+                f"sonrasında destekleyen beyanlarda bulunmuş görünüyor."
+            )
+        elif earlier_polarities & {"support", "promise"} and "oppose" in later_polarities:
+            shift_detected = True
+            shift_summary = (
+                f"{actor_name}, {split_year} öncesinde savunduğu ya da vaat ettiği politikaya "
+                f"sonrasında karşı beyanlarda bulunmuş görünüyor."
+            )
+        else:
+            shift_summary = f"{actor_name} için iki dönemin beyanları tutarlı görünüyor."
+        shift_confidence = 0.85 if shift_detected else 0.75
+        consistency = 0.35 if shift_detected else 0.90
+    else:
+        verdict = False
+        shift_summary = f"{counts} var; yönü belirlenebilen beyan olmadığı için hüküm yok."
 
     # Kanıt matrisi tablosu
     evidence_matrix = []
@@ -330,7 +348,9 @@ def compare_actor_statements(
                 "later_text": l_stmt.claim_text,
                 "later_polarity": l_stmt.stance_polarity,
                 "later_event_id": l_stmt.event_id,
-                "aligned": e_stmt.stance_polarity == l_stmt.stance_polarity,
+                "aligned": (
+                    e_stmt.stance_polarity == l_stmt.stance_polarity if verdict else None
+                ),
             })
 
     return StatementComparisonResult(
@@ -341,6 +361,8 @@ def compare_actor_statements(
         earlier_statements=earlier_statements,
         later_statements=later_statements,
         undated_statements=undated_statements,
+        mentions=mentions,
+        verdict_available=verdict,
         shift_detected=shift_detected,
         shift_summary=shift_summary,
         shift_confidence=shift_confidence,

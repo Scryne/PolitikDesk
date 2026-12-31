@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from politikdesk.observability import get_logger
+from politikdesk.turkce import fold_tr
 
 log = get_logger(__name__)
 
@@ -47,7 +48,7 @@ class SafetyGateResult:
 def evaluate_social_safety_gate(
     text: str,
     *,
-    evidence_status: str = "strongly_corroborated",
+    evidence_status: str = "unverified",
     is_attribution: bool = False,
 ) -> SafetyGateResult:
     """Aşılmaz güvenlik kapısı: TCK 217/A, hakaret, isnat ve epistemik tavan denetimi."""
@@ -55,19 +56,23 @@ def evaluate_social_safety_gate(
     has_defamation = False
     has_panic = False
 
-    lowered = text.casefold()
+    # `casefold()` "SAVAŞ BAŞLADI" yazımındaki I harfini "i" yapar ve kalıp
+    # eşleşmez; büyük harfle yazmak kapıyı atlatırdı.
+    lowered = fold_tr(text)
 
     # 1. Hakaret ve isnat denetimi
     for pat in _DEFAMATION_PATTERNS:
-        if re.search(pat, lowered):
+        if match := re.search(pat, lowered):
             has_defamation = True
-            reasons.append(f"Hakaret / hukuka aykırı isnat riski tespit edildi: {pat}")
+            reasons.append(f"Hakaret / hukuka aykırı isnat riski tespit edildi: {match.group(0)}")
 
     # 2. TCK 217/A panik ve dezenformasyon denetimi
     for pat in _PANIC_DISINFO_PATTERNS:
-        if re.search(pat, lowered):
+        if match := re.search(pat, lowered):
             has_panic = True
-            reasons.append(f"TCK 217/A kamu barışını bozucu yanıltıcı bilgi riski: {pat}")
+            reasons.append(
+                f"TCK 217/A kamu barışını bozucu yanıltıcı bilgi riski: {match.group(0)}"
+            )
 
     # 3. Epistemik doğruluk denetimi
     epistemic_ok = True
@@ -94,31 +99,30 @@ def format_x_thread(
     claims: list[dict[str, Any]],
     event_id: int,
     *,
-    base_url: str = "https://politikdesk.com",
+    base_url: str | None = None,
     max_tweet_len: int = 280,
 ) -> list[str]:
-    """Editoryal taslağı X thread dizisine dönüştürür."""
-    tweets: list[str] = []
+    """Editoryal taslağı X thread dizisine dönüştürür (tek uygulama).
 
-    # Tweet 1: Ana başlık + özet + provenance linki
-    event_url = f"{base_url}/event/{event_id}"
-    tweet_1 = f"[Haber] {title}\n\n{lead[:140]}...\n\nDetay ve Kanit Kutugu: {event_url}"
-    tweets.append(tweet_1[:max_tweet_len])
+    Her iddia kendi kanıt durumunu ve kendi kaynaklarını taşır; kaynağı
+    bilinmeyen iddiaya kaynak adı uydurulmaz. Olay adresi yalnız dışarıdan
+    açılabilen bir adres tanımlıysa yazılır.
+    """
+    from politikdesk.web.export_formats import clip, public_event_url, status_label
 
-    # Tweet 2+: Atomik İddialar ve Kanıt Durumu
+    url = f"{base_url.rstrip('/')}/event/{event_id}" if base_url else public_event_url(event_id)
+    link = f"\n\nKanıt kütüğü: {url}" if url else ""
+    head = clip(title, 110)
+    room = max_tweet_len - len(head) - len(link) - 2
+    tweets = [f"{head}\n\n{clip(lead, room)}{link}"]
+
     for i, c in enumerate(claims, 1):
-        status = c.get("evidence_status", "single_source")
-        badge = (
-            "[Dogrulandi]"
-            if status == "strongly_corroborated"
-            else ("[Kismen Dogrulandi]" if status == "partially_corroborated" else "[Beyan]")
-        )
-        claim_text = c.get("claim_text", "")
-        speaker = c.get("speaker", "")
-        speaker_prefix = f"{speaker}: " if speaker else ""
-        src = c.get("source", "Resmi Kutuk")
-        t = f'[{i}/{len(claims)}] {badge} {speaker_prefix}"{claim_text}"\n\nKaynak: {src}'
-        tweets.append(t[:max_tweet_len])
+        speaker = str(c.get("speaker") or "").strip()
+        names = c.get("source_names") or ([c["source"]] if c.get("source") else [])
+        prefix = f"{i}/{len(claims)} [{status_label(c)}] " + (f"{speaker}: " if speaker else "")
+        suffix = f"\n\nKaynak: {clip(', '.join(map(str, names)), 80)}" if names else ""
+        text = clip(str(c.get("claim_text") or ""), max_tweet_len - len(prefix) - len(suffix) - 2)
+        tweets.append(f"{prefix}“{text}”{suffix}")
 
     return tweets
 
@@ -137,7 +141,7 @@ class XPublisherClient:
         thread: list[str],
         *,
         gate_result: SafetyGateResult | None = None,
-        evidence_status: str = "strongly_corroborated",
+        evidence_status: str = "unverified",
         is_attribution: bool = False,
     ) -> dict[str, Any]:
         """Güvenlik kapısını geçemeyen hiçbir taslağı yayınlamaz."""

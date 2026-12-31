@@ -370,7 +370,7 @@ def test_matcher_considers_published_records_not_only_pending() -> None:
     from politikdesk.context import scheduler_match
 
     kaynak = inspect.getsource(scheduler_match.match_pending)
-    assert "IN ('pending', 'published')" in kaynak, (
+    assert "IN ('pending', 'delayed', 'published')" in kaynak, (
         "Eslestirici yine yalnizca `pending` tariyor — takvimden gelen "
         "yayimlanmis kayitlar eslestirilmez."
     )
@@ -388,7 +388,7 @@ def test_published_records_are_never_auto_cancelled() -> None:
     from politikdesk.context import scheduler_match
 
     kaynak = inspect.getsource(scheduler_match.match_pending)
-    assert 'item["status"] == "pending"' in kaynak, (
+    assert 'item["status"] in ("pending", "delayed")' in kaynak, (
         "Iptal dali durum ayrimi yapmiyor; yayimlanmis kayitlar da "
         "iptal edilir ve kacirilan yayin sinyali kaybolur."
     )
@@ -408,7 +408,7 @@ def test_matcher_query_types_the_nullable_source_parameter() -> None:
     from politikdesk.context import scheduler_match
 
     kaynak = inspect.getsource(scheduler_match.match_pending)
-    assert "%s::bigint IS NULL" in kaynak, (
+    assert "%s::bigint IS NULL" in kaynak and "%s::text IS NULL" in kaynak, (
         "Nullable `source_id` parametresi tiplenmemis — takvim kayitlarinda "
         "eslestirme turu IndeterminateDatatype ile duser."
     )
