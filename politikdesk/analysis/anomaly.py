@@ -308,6 +308,8 @@ class Detection:
     baseline_size: int = 0
     severity: Severity | None = None
     reason: str = ""
+    previous_value: float | None = None
+    """Bir önceki GÖZLEM. `expected_value` MAD yöntemlerinde model beklentisidir."""
 
     @property
     def is_anomaly(self) -> bool:
@@ -386,6 +388,7 @@ def detect(
             baseline_size=len(pencere),
             severity=_severity(sapma / olcek, 1.0) if asildi else None,
             reason=f"önceki {onceki:g} -> {gozlenen:g} (değişim {sapma:+g})",
+            previous_value=onceki,
         )
 
     # MAD tabanlı iki yöntem: fark serisi üzerinde çalışır.
@@ -441,6 +444,7 @@ def detect(
             f"ölçek {olcek:.4g} · {oran:+.2f}σ (eşik {method.threshold}σ)"
             + ("" if maddi else f" · maddi taban {method.min_material_change:g} altında")
         ),
+        previous_value=pencere[-2],
     )
 
 

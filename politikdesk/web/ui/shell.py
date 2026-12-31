@@ -160,34 +160,78 @@ _THEME_JS: Final[str] = """
   });
   paint();
 })();
+// Bildirim kutusu sayfayla birlikte gelir (`#pd-toast`, role=status): canlı bölge
+// sonradan eklenirse ekran okuyucu ilk mesajı okumaz.
 window.pdToast = function(msg) {
   var t = document.getElementById('pd-toast');
-  if (!t) {
-    t = document.createElement('div');
-    t.id = 'pd-toast';
-    t.className = 'toast';
-    document.body.appendChild(t);
-  }
+  if (!t) return;
   var s = document.createElement('span');
   s.textContent = msg;
   t.replaceChildren(s);
   t.classList.add('show');
   clearTimeout(window._pdToastTimer);
-  window._pdToastTimer = setTimeout(function(){ t.classList.remove('show'); }, 2600);
+  window._pdToastTimer = setTimeout(function(){ t.classList.remove('show'); },
+    Math.max(2600, Math.min(8000, String(msg).length * 70)));
 };
 window.pdCopy = function(text, label) {
   var ok = function() { window.pdToast((label || 'Metin') + ' kopyalandı.'); };
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(ok);
-  } else {
+  // Pano izni reddedilebilir (odaksız pencere, http adresi). Başarısızlık
+  // sessiz kalırsa kullanıcı eski pano içeriğini yapıştırır.
+  var legacy = function() {
+    var active = document.activeElement;
     var ta = document.createElement('textarea');
     ta.value = text;
+    ta.style.cssText = 'position:fixed;top:0;opacity:0';
     document.body.appendChild(ta);
     ta.select();
-    document.execCommand('copy');
+    var done = false;
+    try { done = document.execCommand('copy'); } catch (e) {}
     document.body.removeChild(ta);
-    ok();
+    if (active && active.focus) active.focus();
+    if (done) ok();
+    else window.pdToast('Kopyalanamadı. Metni seçip Ctrl+C ile kopyala.');
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(ok, legacy);
+  } else {
+    legacy();
   }
+};
+
+// Sunucudaki `turkce.fold_search` ile AYNI kural: dört "i" harfi (İ I ı i) tek
+// harfe indirgenir. Bütün ekran içi aramalar bunu kullanır; düz `toLowerCase`
+// "İstanbul"u "istanbul" aramasında bulamaz.
+window.pdFold = function(s) {
+  return String(s == null ? '' : s).replace(/[İIı]/g, 'i').toLowerCase().trim();
+};
+
+// Sunucunun reddi düz metin, nesne ya da doğrulama listesi olabilir.
+window.pdReason = async function(r, fallback) {
+  try {
+    var d = (await r.json()).detail;
+    if (typeof d === 'string') return d;
+    if (d && typeof d.message === 'string') return d.message;
+  } catch (e) {}
+  return fallback;
+};
+
+// Yazan düğmelerin ortak yolu: kilitle, gönder, hata olursa söyle ve kilidi aç.
+window.pdPost = async function(btn, url, failText, payload) {
+  btn.disabled = true;
+  try {
+    var opts = {method: 'POST'};
+    if (payload !== undefined) {
+      opts.headers = {'Content-Type': 'application/json'};
+      opts.body = JSON.stringify(payload);
+    }
+    var r = await fetch(url, opts);
+    if (r.ok) return r;
+    window.pdToast(failText + ' ' + await window.pdReason(r, 'Sunucu ' + r.status + ' döndü.'));
+  } catch (e) {
+    window.pdToast(failText + ' Sunucuya ulaşılamadı.');
+  }
+  btn.disabled = false;
+  return null;
 };
 
 // Kabuk düzeyindeki eylemler. `pdCopy` her ekranda kullanılıyor; `print` ve
@@ -349,6 +393,7 @@ _CMD_PALETTE_HTML = """
       <span class="ic">""" + icon("search", 16) + """</span>
       <label class="sr" for="pd-cmd-input">Sayfa, olay, aktör, iddia, kaynak veya gösterge ara</label>
       <input type="text" id="pd-cmd-input" class="cmd-input" autocomplete="off" spellcheck="false"
+             role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="pd-cmd-body"
              placeholder="Sayfa, olay, aktör, iddia, kaynak, gösterge ara…">
       <kbd class="shortcut-key" style="font-size:10px;">Esc</kbd>
     </div>
@@ -375,14 +420,26 @@ _CMD_JS = """
   // palette görünmüyordu ve kimse fark etmiyordu.
   var DEFAULT_ITEMS = window.pdNavItems || [];
 
-  // Sunucudaki `search.fold` ile AYNI kural: dört "i" harfi (İ I ı i)
-  // tek harfe indirgenir. Aynı sorgunun istemcide ve sunucuda farklı
-  // eşleşmesi, kullanıcıya listenin "yanıp sönmesi" olarak görünürdü.
-  function pdFold(s){
-    return String(s).replace(/[İIı]/g, 'i').toLowerCase();
+  var pdFold = window.pdFold;
+  var opener = null;
+
+  // Odak girişte kalır, seçili satır `aria-activedescendant` ile duyurulur.
+  function mark(item){
+    body.querySelectorAll('.cmd-item').forEach(function(el){
+      var on = el === item;
+      el.classList.toggle('selected', on);
+      el.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    if (item) {
+      input.setAttribute('aria-activedescendant', item.id);
+      item.scrollIntoView({ block: 'nearest' });
+    } else {
+      input.removeAttribute('aria-activedescendant');
+    }
   }
 
   function openDialog(){
+    opener = document.activeElement;
     dialog.classList.add('open');
     input.value = '';
     renderItems(DEFAULT_ITEMS);
@@ -391,6 +448,8 @@ _CMD_JS = """
 
   function closeDialog(){
     dialog.classList.remove('open');
+    if (opener && opener.focus) opener.focus();
+    opener = null;
   }
 
   if (btn) btn.addEventListener('click', openDialog);
@@ -413,6 +472,7 @@ _CMD_JS = """
     box.className = 'cmd-empty';
     box.textContent = text;
     body.replaceChildren(box);
+    mark(null);
   }
 
   function renderItems(items){
@@ -431,7 +491,10 @@ _CMD_JS = """
         frag.appendChild(grp);
       }
       var a = document.createElement('a');
-      a.className = 'cmd-item' + (idx === 0 ? ' selected' : '');
+      a.className = 'cmd-item';
+      a.id = 'pd-cmd-opt-' + idx;
+      a.tabIndex = -1;
+      a.setAttribute('role', 'option');
       a.href = item.href;
       // innerHTML DEĞİL: `item.title` aktör ve iddia aramasında
       // veritabanından gelir ve o metinler NER/LLM ile DIŞ KAYNAKLI
@@ -453,6 +516,7 @@ _CMD_JS = """
       frag.appendChild(a);
     });
     body.replaceChildren(frag);
+    mark(body.querySelector('.cmd-item'));
   }
 
   // Sunucudaki aramanın en son hangi harf dizisi için istendiği. Ağdan
@@ -499,6 +563,8 @@ _CMD_JS = """
   });
 
   input.addEventListener('keydown', function(e){
+    // Pencere açıkken Tab arkadaki sayfaya kaçmaz.
+    if (e.key === 'Tab') { e.preventDefault(); return; }
     var items = body.querySelectorAll('.cmd-item');
     if (!items.length) return;
     var selected = body.querySelector('.cmd-item.selected');
@@ -506,21 +572,14 @@ _CMD_JS = """
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (selected) selected.classList.remove('selected');
-      var next = (idx + 1) % items.length;
-      items[next].classList.add('selected');
-      items[next].scrollIntoView({ block: 'nearest' });
+      mark(items[(idx + 1) % items.length]);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (selected) selected.classList.remove('selected');
-      var prev = (idx - 1 + items.length) % items.length;
-      items[prev].classList.add('selected');
-      items[prev].scrollIntoView({ block: 'nearest' });
+      mark(items[(idx - 1 + items.length) % items.length]);
     } else if (e.key === 'Enter') {
       if (selected) {
         e.preventDefault();
         selected.click();
-        window.location.href = selected.href;
       }
     }
   });
@@ -539,11 +598,14 @@ _DRAWER_JS: Final[str] = """
     side.classList.add('open');
     backdrop.classList.add('open');
     menuBtn.setAttribute('aria-expanded', 'true');
+    var first = side.querySelector('.nav-item[aria-current]') || side.querySelector('a');
+    if (first) first.focus();
   }
   function closeDrawer(){
     side.classList.remove('open');
     backdrop.classList.remove('open');
     menuBtn.setAttribute('aria-expanded', 'false');
+    if (side.contains(document.activeElement)) menuBtn.focus();
   }
 
   menuBtn.addEventListener('click', function(){
@@ -633,6 +695,7 @@ def page(
 </div>
 </div>
 {_CMD_PALETTE_HTML}
+<div class="toast" id="pd-toast" role="status" aria-live="polite"></div>
 <script{nonce}>{scripts}</script>
 </body></html>"""
 

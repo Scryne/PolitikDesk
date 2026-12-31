@@ -909,10 +909,12 @@ input[type=checkbox],input[type=radio]{{
   .app{{display:block}}
   .side{{
     position:fixed;left:0;top:0;bottom:0;width:260px;z-index:1500;
-    transform:translateX(-100%);transition:transform var(--dur-pop) var(--ease-out);
+    transform:translateX(-100%);visibility:hidden;
+    transition:transform var(--dur-pop) var(--ease-out),visibility 0s var(--dur-pop);
     box-shadow:none;background:var(--color-surface);
   }}
-  .side.open{{transform:translateX(0);box-shadow:var(--shadow-lg)}}
+  .side.open{{transform:translateX(0);visibility:visible;
+    transition:transform var(--dur-pop) var(--ease-out);box-shadow:var(--shadow-lg)}}
   .side-backdrop{{
     position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:1400;
     opacity:0;pointer-events:none;transition:opacity var(--dur-pop) var(--ease-out);

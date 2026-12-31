@@ -91,7 +91,8 @@ def _war_room_js() -> str:
   try {
     var sseSource = new EventSource('/api/events/stream');
     sseSource.addEventListener('event_updated', function(e){
-      var data = JSON.parse(e.data || '{}');
+      var data;
+      try { data = JSON.parse(e.data || '{}'); } catch (err) { return; }
       if (!data || !data.title) return;
       window.pdToast('Yeni gelişme: ' + data.title);
       var dot = document.getElementById('wr-live-dot');
@@ -107,18 +108,35 @@ def _war_room_js() -> str:
 
 # ═══════════════════════════════════════════════ veri toplayıcılar
 #
-# Her biri kendi hatasını yutar ve BOŞ döner. Gerekçe: bu ekran yedi
-# ayrı alt sisteme bakıyor; birinin düşmesi sayfanın tamamını götürürse
-# kullanıcı en çok ihtiyaç duyduğu anda hiçbir şey göremez (Bölüm 10.4:
-# "kısmi hata: yalnızca o widget hata gösterir, sayfa çökmez").
+# Bu ekran yedi ayrı alt sisteme bakıyor; birinin düşmesi sayfanın tamamını
+# götürmez (Bölüm 10.4: "kısmi hata: yalnızca o widget hata gösterir").
+#
+# ⛔ Okunamayan veri `None` döner, boş liste DEĞİL: "0 açık sapma" ile "sapmalar
+# okunamadı" aynı cümle değildir ve ilki yanlış güven verir.
 
 
-def _safe(name: str, fn: Any, default: Any) -> Any:
+def _safe(name: str, fn: Any) -> Any:
     try:
         return fn()
     except Exception as exc:  # noqa: BLE001
         log.warning("war_room_panel_failed", panel=name, error=str(exc))
-        return default
+        return None
+
+
+def _unreadable(title: str) -> str:
+    """Verisi okunamayan panel."""
+    return card(
+        '<div class="notice bad" style="margin:0" role="alert">'
+        f'<span class="ic">{icon("warning", 16)}</span>'
+        "<div><p><b>Bu panel okunamadı.</b> Veritabanı yanıt vermedi; aşağıda gösterilmeyen "
+        "sayı sıfır demek değildir. Sayfayı yenile, sürerse "
+        '<a href="/admin/">Boru hattı</a> ekranına bak.</p></div></div>',
+        title=title,
+    )
+
+
+def _count(value: list[Any] | None) -> str:
+    return fmt.EMPTY if value is None else fmt.number(len(value))
 
 
 # ═══════════════════════════════════════════════ Indicators
@@ -135,8 +153,10 @@ def _indicator_strip() -> str:
     Veri yoksa **hiçbir sayı üretilmez**: boş durum, boru hattının
     henüz resmî bir sayısal yayın toplamadığını açıkça söyler.
     """
-    series = _safe("indicators", repository.official_indicator_series, [])
+    series = _safe("indicators", repository.official_indicator_series)
 
+    if series is None:
+        return _unreadable("Resmî göstergeler")
     if not series:
         return (
             '<div class="notice">'
@@ -192,13 +212,22 @@ def _indicator_strip() -> str:
     )
 
 
-def _anomaly_panel(kayitlar: list[dict[str, Any]]) -> str:
+def _measure(value: float, unit: Any) -> str:
+    """Gözlem, birimiyle ve Türkçe yazımıyla (yüzde işareti önde)."""
+    if unit == "%":
+        return fmt.percent(value, 2)
+    return fmt.number(value, 2) + (f" {unit}" if unit else "")
+
+
+def _anomaly_panel(kayitlar: list[dict[str, Any]] | None) -> str:
     """GÖSTERGE SAPMALARI (Roadmap Faz 3.1).
 
     ⛔ Bir anomali bir YORUM DEĞİLDİR. Kart yalnızca ölçümü gösterir:
     hangi seri, hangi dönem, ne kadar saptı, hangi yöntem, hangi eşik.
     "Sebebi şu" demez ve demeyecek — nedensellik kanıt ister.
     """
+    if kayitlar is None:
+        return _unreadable("Gösterge sapmaları")
     if not kayitlar:
         return card(
             '<p class="subtle" style="margin:0;font-size:var(--text-sm)">'
@@ -210,16 +239,31 @@ def _anomaly_panel(kayitlar: list[dict[str, Any]]) -> str:
         )
 
     from politikdesk.analysis.anomaly import METHODS
+    from politikdesk.analysis.anomaly_alerts import deviation_text
 
     tonlar = {"critical": "bad", "high": "bad", "medium": "warn", "low": ""}
     satirlar = []
-    for k in kayitlar:
+    for k in kayitlar[:6]:
         ton = tonlar.get(str(k["severity"]), "")
         siddet = SEVERITY_LABELS.get(str(k["severity"]), str(k["severity"]))
         yontem = METHODS.get(str(k["detection_method"]))
         yontem_adi = yontem.label if yontem else str(k["detection_method"])
-        birim = f" {k['unit']}" if k.get("unit") else ""
         oran = k.get("deviation_ratio")
+        mutlak = str(k["detection_method"]) == "absolute_change"
+        puan = " puan" if k.get("unit") == "%" else ""
+        # Mutlak değişimde beklenen değer önceki gözlemin kendisidir; MAD
+        # yöntemlerinde modelin beklentisidir ve öyle adlandırılır.
+        beklenen = k.get("expected_value")
+        kiyas = (
+            f" · {'önceki' if mutlak else 'beklenen'} {_measure(float(beklenen), k.get('unit'))}"
+            if beklenen is not None
+            else ""
+        )
+        esik = (
+            f"{fmt.number(float(k['threshold']), 2)}{puan}"
+            if mutlak
+            else f"{fmt.number(float(k['threshold']), 0)}σ"
+        )
         satirlar.append(
             f'<div class="signal-row">'
             f'<div class="row tight" style="justify-content:space-between;align-items:baseline">'
@@ -228,18 +272,30 @@ def _anomaly_panel(kayitlar: list[dict[str, Any]]) -> str:
             f'<span class="badge sm {ton}">sapma · {esc(siddet)}</span></div>'
             f'<div class="mono" style="font-size:var(--text-xs);margin-top:2px">'
             f"{esc(fmt.period_label(k['period']))} · "
-            f"{esc(fmt.number(float(k['observed_value']), 2))}{esc(birim)}"
-            + (f" · {oran:+.1f}σ".replace(".", ",") if oran is not None else "")
+            f"{esc(_measure(float(k['observed_value']), k.get('unit')))}{esc(kiyas)}"
+            + (
+                f" · {esc(deviation_text(float(oran), str(k['detection_method'])))}"
+                if oran is not None
+                else ""
+            )
             + "</div>"
             f'<div class="subtle" style="font-size:var(--text-xs)">'
             f"{esc(k['source_name'])} · {esc(k['series_code'])} · "
-            f"yöntem: {esc(yontem_adi)}, eşik {esc(fmt.number(float(k['threshold']), 2))}, "
+            f"yöntem: {esc(yontem_adi)}, eşik {esc(esik)}, "
             f"{esc(fmt.plural_count(int(k['baseline_size']), 'gözlem'))}</div>"
             f"</div>"
         )
 
+    kalan = len(kayitlar) - len(satirlar)
+    kuyruk = (
+        '<p class="subtle" style="margin:var(--space-3) 0 0;font-size:var(--text-xs)">'
+        f"{fmt.plural_count(kalan, 'sapma daha')} var; en yenileri gösteriliyor.</p>"
+        if kalan > 0
+        else ""
+    )
     return card(
         "".join(satirlar)
+        + kuyruk
         + '<p class="subtle" style="margin:var(--space-4) 0 0;font-size:var(--text-xs)">'
         "Sapma bir <b>ölçümdür</b>, yorum değil: bir gözlemin kendi geçmişine "
         "göre eşiği aştığını söyler. Sebebi hakkında hiçbir iddiada bulunmaz — "
@@ -253,7 +309,7 @@ def _anomaly_panel(kayitlar: list[dict[str, Any]]) -> str:
 # ═══════════════════════════════════════════════ Emerging Events
 
 
-def _emerging_events(events: list[dict[str, Any]]) -> str:
+def _emerging_events(events: list[dict[str, Any]] | None) -> str:
     """Gündem skoruna göre yükselen olaylar.
 
     `/feed`'in kopyası değil: orada olaylar okunmak ve hakkında
@@ -262,6 +318,8 @@ def _emerging_events(events: list[dict[str, Any]]) -> str:
     sınıf bir sütundur (Roadmap 2.2: "12 kaynak doğruladı" ile
     "4 bağımsız grup doğruladı" ayrılmalı).
     """
+    if events is None:
+        return _unreadable("Yükselen olaylar")
     if not events:
         from politikdesk.web.ui import empty_state
 
@@ -325,7 +383,7 @@ def _emerging_events(events: list[dict[str, Any]]) -> str:
 # ═══════════════════════════════════════════════ Claims
 
 
-def _claims_panel(dagilim: list[tuple[str, int]]) -> str:
+def _claims_panel(dagilim: list[tuple[str, int]] | None) -> str:
     """İddia kanıt durumunun dağılımı (Roadmap Faz 5.1 · 8.1 "Claims").
 
     Tek tek iddia listelemek yerine DAĞILIM gösterilir. Gerekçe: bu
@@ -341,6 +399,8 @@ def _claims_panel(dagilim: list[tuple[str, int]]) -> str:
     """
     from politikdesk.web.ui.components import STATUS_LABELS
 
+    if dagilim is None:
+        return _unreadable("İddia kanıt durumu")
     toplam = sum(n for _, n in dagilim)
     if not toplam:
         return card(
@@ -360,16 +420,22 @@ def _claims_panel(dagilim: list[tuple[str, int]]) -> str:
 
     tek_kaynakli = dict(dagilim).get("single_source", 0)
     oran = tek_kaynakli / toplam * 100
+    # Sayı sıfır değilken "her zaman sıfırdır" yazmak ekranın kendisini yalanlardı.
+    celiski_notu = (
+        ""
+        if dict(dagilim).get("contradicted")
+        else '<p class="subtle" style="margin:var(--space-2) 0 0;font-size:var(--text-xs)">'
+        "<b>“Çelişkili” her zaman sıfırdır ve bu bir bulgu değildir:</b> karşı "
+        "kanıt yolu henüz kurulmadı (ADR-008). Sıfırı “hiç çelişki yok” diye "
+        "okumayın.</p>"
+    )
 
     return card(
         distribution(satirlar)
         + f'<p style="margin:var(--space-4) 0 0;font-size:var(--text-sm)">'
         f"<b>{esc(fmt.percent(oran, 0))}</b> tek kaynaklı — ikinci bir bağımsız "
         f"kaynak beklemekte.</p>"
-        '<p class="subtle" style="margin:var(--space-2) 0 0;font-size:var(--text-xs)">'
-        "<b>“Çelişkili” her zaman sıfırdır ve bu bir bulgu değildir:</b> karşı "
-        "kanıt yolu henüz kurulmadı (ADR-008). Sıfırı “hiç çelişki yok” diye "
-        "okumayın.</p>",
+        + celiski_notu,
         title="İddia kanıt durumu",
         actions=f'<span class="subtle" style="font-size:var(--text-xs)">'
         f"{fmt.plural_count(toplam, 'iddia')} · 7 gün</span>",
@@ -380,7 +446,7 @@ def _claims_panel(dagilim: list[tuple[str, int]]) -> str:
 
 
 def _source_health_panel(
-    bakim: list[tuple[SourceQuality, list[QualityComponent]]],
+    bakim: list[tuple[SourceQuality, list[QualityComponent]]] | None,
     susan_slug: set[str],
 ) -> str:
     """Bakım isteyen kaynaklar (Roadmap Faz 2.1/2.3 · 8.1 "Source Health").
@@ -401,6 +467,8 @@ def _source_health_panel(
     işini yapıyor: veri GELEN ama başarısızlık veya verim sorunu olan
     kaynakları göstermek.
     """
+    if bakim is None:
+        return _unreadable("Kaynak sağlığı")
     kalanlar = [(k, s) for k, s in bakim if k.slug not in susan_slug]
 
     if not kalanlar:
@@ -474,6 +542,8 @@ def _relations_panel(ozet: dict[str, Any] | None) -> str:
     """
     from politikdesk.political_memory import shift_store
 
+    if ozet is None:
+        return _unreadable("Söylem değişiklikleri")
     if shift_store.PUBLISH_GATE_OPEN:
         acik = int((ozet or {}).get("total", 0))
         return card(
@@ -513,12 +583,14 @@ def _relations_panel(ozet: dict[str, Any] | None) -> str:
 # ═══════════════════════════════════════════════ Expected Events
 
 
-def _expected_publications(bekleyen: list[ExpectationSignal]) -> str:
+def _expected_publications(bekleyen: list[ExpectationSignal] | None) -> str:
     """BEKLENEN RESMÎ YAYINLAR (Spec §9.5 · Roadmap Faz 1.2 / 3.2).
 
     Kaynak Ulusal Veri Yayımlama Takvimi'dir — kurumların kendi ilan
     ettiği program, tahmin değil. Ürünün "olacağı da bilmek" katmanı.
     """
+    if bekleyen is None:
+        return _unreadable("Beklenen resmî yayınlar")
     if not bekleyen:
         return card(
             '<p class="subtle" style="margin:0;font-size:var(--text-sm)">'
@@ -573,9 +645,9 @@ def _expected_publications(bekleyen: list[ExpectationSignal]) -> str:
 
 
 def _absent_panel(
-    geciken: list[ExpectationSignal],
-    kacirilan: list[ExpectationSignal],
-    susan: list[tuple[SourceQuality, QualityComponent]],
+    geciken: list[ExpectationSignal] | None,
+    kacirilan: list[ExpectationSignal] | None,
+    susan: list[tuple[SourceQuality, QualityComponent]] | None,
 ) -> str:
     """Beklenip GELMEYEN şeyler — bu ekranın imza öğesi.
 
@@ -649,6 +721,22 @@ def _absent_panel(
             )
         )
 
+    olculemeyen = [
+        ad
+        for ad, veri in (
+            ("geciken yayınlar", geciken),
+            ("kaçırılan yayınlar", kacirilan),
+            ("susan kaynaklar", susan),
+        )
+        if veri is None
+    ]
+    if olculemeyen:
+        bloklar.append(
+            '<p style="margin:0;font-size:var(--text-sm)"><b>Okunamadı:</b> '
+            f"{esc(', '.join(olculemeyen))}. Bu bölümde boşluk olup olmadığı şu an "
+            "bilinmiyor.</p>"
+        )
+
     if not bloklar:
         govde = (
             '<p style="margin:0;font-size:var(--text-sm)">Beklenip gelmeyen bir şey yok: '
@@ -684,41 +772,56 @@ def war_room_page() -> str:
 
     user_id = current_user_id()
 
-    events = _safe("feed", lambda: repository.feed(user_id=user_id, limit=30), [])
-    sapmalar = _safe("anomalies", lambda: open_anomalies(limit=6), [])
+    # Sınırlar göstergelerin sayacağı kadar geniştir; paneller kendi dilimini alır.
+    # Dar sınır KPI'yı sessizce tavana dayıyordu ("6 açık sapma", gerçekte 20).
+    events = _safe("feed", lambda: repository.feed(user_id=user_id, limit=200))
+    sapmalar = _safe("anomalies", lambda: open_anomalies(limit=200))
     bekleyen = _safe(
-        "expected", lambda: expected_events.upcoming(hours=HORIZON_HOURS, limit=8), []
+        "expected", lambda: expected_events.upcoming(hours=HORIZON_HOURS, limit=200)
     )
-    geciken = _safe("delayed", lambda: expected_events.delayed(limit=8), [])
+    geciken = _safe("delayed", lambda: expected_events.delayed(limit=200))
     # `official_calendar.missed_report` aynı bilgiyi sözlük olarak
     # döndürüyor; `expected_events` sürümü seçildi çünkü bu ekrandaki
     # diğer iki beklenti sinyali de oradan geliyor ve tek tip
     # (`ExpectationSignal`) olmaları `_absent_panel`'i tek kod yolunda
     # tutuyor.
     kacirilan = _safe(
-        "missed", lambda: expected_events.observation_gaps(days=3, limit=5), []
+        "missed", lambda: expected_events.observation_gaps(days=3, limit=200)
     )
-    iddia_dagilimi = _safe("claims", repository.claim_status_distribution, [])
-    shift_ozet = _safe("relations", shift_store.summary, {})
+    iddia_dagilimi = _safe("claims", repository.claim_status_distribution)
+    shift_ozet = _safe("relations", shift_store.summary)
 
     # Tek ölçüm, iki panel: `needs_attention()` yedi günlük çekim
     # günlüğünü tarar (~40 ms). İki kez çağırmak o maliyeti sebepsiz
     # ikiye katlardı.
-    bakim = _safe("source_health", source_quality.needs_attention, [])
+    bakim = _safe("source_health", source_quality.needs_attention)
     # "Susmuş" = tazelik bileşeni SIFIR. `not sebep.value` yazılıyor,
     # `== 0.0` değil: bu dosyada kayan noktalı sabit bulunması yasak
     # (`test_war_room_indicators_never_come_from_hardcoded_numbers`) ve
     # yasak yerinde — gösterge sayılarının koda gömülmesini o test
     # engelliyor.
-    susan = [
-        (kalite, sebep)
-        for kalite, sebepler in bakim
-        for sebep in sebepler
-        if sebep.key == "freshness" and not sebep.value
-    ]
+    susan = (
+        None
+        if bakim is None
+        else [
+            (kalite, sebep)
+            for kalite, sebepler in bakim
+            for sebep in sebepler
+            if sebep.key == "freshness" and not sebep.value
+        ]
+    )
 
-    yukselen = [e for e in events if (e.get("salience_score") or 0) >= RISING_THRESHOLD]
-    sessizlik = len(geciken) + len(kacirilan) + len(susan)
+    yukselen = (
+        None
+        if events is None
+        else [e for e in events if (e.get("salience_score") or 0) >= RISING_THRESHOLD]
+    )
+    # Üç ölçümden biri bile okunamadıysa toplam BİLİNMİYOR.
+    sessizlik = (
+        None
+        if geciken is None or kacirilan is None or susan is None
+        else [*geciken, *kacirilan, *susan]
+    )
 
     # Bölüm 8.1: en fazla 4 KPI. Dördü de bu ekranın tek sorusuna
     # ("olağandışı olan ne, sırada ne var") doğrudan cevap verir —
@@ -727,25 +830,25 @@ def war_room_page() -> str:
         '<div class="kpis">'
         + kpi(
             "Açık sapma",
-            fmt.number(len(sapmalar)),
+            _count(sapmalar),
             delta_note="ölçülen, yorumlanmamış",
             icon_name="zap",
         )
         + kpi(
             "Beklenen yayın",
-            fmt.number(len(bekleyen)),
+            _count(bekleyen),
             delta_note=f"önümüzdeki {HORIZON_HOURS} saat",
             icon_name="calendar",
         )
         + kpi(
             "Beklenip gelmeyen",
-            fmt.number(sessizlik),
+            _count(sessizlik),
             delta_note="geciken · kaçırılan · susan kaynak",
             icon_name="warning",
         )
         + kpi(
             "Yükselen olay",
-            fmt.number(len(yukselen)),
+            _count(yukselen),
             delta_note=f"önem {RISING_THRESHOLD} ve üzeri",
             icon_name="trend-up",
         )
@@ -758,7 +861,7 @@ def war_room_page() -> str:
             "Kumanda odası",
             lede="Olağandışı olan ne var, sırada ne var? Sapmalar, beklenen resmî "
             "yayınlar ve beklenip gelmeyenler tek yüzeyde.",
-            badges='<span class="badge sm neutral">'
+            badges='<span class="badge sm neutral" title="Yeni olay geldiğinde bildirim çıkar; paneller sayfa yenilenince güncellenir">'
             '<span id="wr-live-dot" class="pulse-dot"></span>canlı</span>',
             actions='<a class="btn sm" href="/feed">'
             + icon("feed", 13)
@@ -785,7 +888,7 @@ def war_room_page() -> str:
     </div>
     <div class="stack">
       {_expected_publications(bekleyen)}
-      {_source_health_panel(bakim, {k.slug for k, _ in susan})}
+      {_source_health_panel(bakim, {k.slug for k, _ in susan or []})}
       {
         card(
             # Liste ELLE YAZILMAZ; `ui/keys.py` sözleşmesinden gelir (Faz 8.3).

@@ -387,6 +387,9 @@ def kpi(
             f"<b>{esc(fmt.signed_percent(delta))}</b>"
             f"<span>{esc(note)}</span></div>"
         )
+    elif delta_note:
+        # Karşılaştırma yoksa not tek başına yazılır (kapsam, dönem, eşik).
+        delta_html = f'<div class="kpi-delta flat"><span>{esc(delta_note)}</span></div>'
     unit_html = f'<span class="kpi-unit">{esc(unit)}</span>' if unit else ""
     icon_html = icon(icon_name, 14) if icon_name else ""
     return (
@@ -625,7 +628,8 @@ def search_input(
     return (
         f'<div class="search-wrap {cls}">'
         f'{icon("search", 14)}'
-        f'<input type="search" id="{esc(id_)}" placeholder="{esc(placeholder)}"{val_attr}'
+        f'<input type="search" id="{esc(id_)}" placeholder="{esc(placeholder)}" '
+        f'aria-label="{esc(placeholder.rstrip("…"))}"{val_attr}'
         f"{action_attrs(action, event='input')}>"
         f"</div>"
     )

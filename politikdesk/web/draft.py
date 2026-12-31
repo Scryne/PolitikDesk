@@ -362,16 +362,6 @@ function pdBlockIntent(reason){{
   link.title = reason;
 }}
 
-// Sunucunun reddi düz metin, nesne ya da doğrulama listesi olabilir.
-async function pdReason(r, fallback){{
-  try {{
-    var d = (await r.json()).detail;
-    if (typeof d === 'string') return d;
-    if (d && typeof d.message === 'string') return d.message;
-  }} catch (e) {{}}
-  return fallback;
-}}
-
 async function pdRefreshIntent(){{
   var link = document.getElementById('intent');
   if (!link) return;

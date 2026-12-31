@@ -389,7 +389,11 @@ def detect_all() -> DetectStats:
 
 
 def open_anomalies(limit: int = 50) -> list[dict[str, Any]]:
-    """Açık anomaliler, kaynak ve köken bilgisiyle."""
+    """Açık anomaliler, kaynak ve köken bilgisiyle.
+
+    Yalnız serinin EN YENİ dönemine ait sapma "açık"tır: üç ay önceki sıçrama yeni
+    gözlemler normal gelmişken bugünün olağandışısı değildir. Eski kayıtlar tabloda kalır.
+    """
     with connection() as conn, conn.cursor() as cur:
         cur.execute(
             """
@@ -403,6 +407,11 @@ def open_anomalies(limit: int = 50) -> list[dict[str, Any]]:
             JOIN indicator_series s ON s.id = a.series_id
             JOIN sources src ON src.id = s.source_id
             WHERE a.status = 'open'
+              AND s.is_active
+              AND a.period = (
+                  SELECT max(o.period) FROM indicator_observations o
+                  WHERE o.series_id = a.series_id AND o.superseded_at IS NULL
+              )
             ORDER BY a.detected_at DESC, abs(a.deviation_ratio) DESC NULLS LAST
             LIMIT %s
             """,
