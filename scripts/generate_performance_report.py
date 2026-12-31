@@ -5,7 +5,6 @@ from __future__ import annotations
 import statistics
 import time
 from datetime import UTC, datetime
-from pathlib import Path
 
 from politikdesk.db import connection, fetch_one
 from politikdesk.web.repository import (
@@ -13,6 +12,7 @@ from politikdesk.web.repository import (
     event_page,
     feed,
 )
+from scripts._rapor import verdict, write_report
 
 
 def run_benchmark(iterations: int = 60) -> str:
@@ -88,25 +88,25 @@ def run_benchmark(iterations: int = 60) -> str:
     s_archive = stats(lat_archive)
 
     rows = [
-        ("Gündem Feed (`sort=important`)", s_feed_imp, "< 200 ms"),
-        ("Kronolojik Feed (`sort=newest`)", s_feed_new, "< 200 ms"),
-        ("Filtreli Feed (Kategori+Bölge)", s_filtered, "< 300 ms"),
-        ("Çok Boyutlu Arama (`q=faiz`)", s_search, "< 500 ms"),
-        ("İddia Dağılımı İstatistikleri", s_claims, "< 100 ms"),
-        ("Olay Detay Sayfası / Modal", s_detail, "< 300 ms"),
-        ("Tarihsel Arşiv (`cycle_id=1`)", s_archive, "< 500 ms"),
+        ("Gündem Feed (`sort=important`)", s_feed_imp, 200),
+        ("Kronolojik Feed (`sort=newest`)", s_feed_new, 200),
+        ("Filtreli Feed (Kategori+Bölge)", s_filtered, 300),
+        ("Çok Boyutlu Arama (`q=faiz`)", s_search, 500),
+        ("İddia Dağılımı İstatistikleri", s_claims, 100),
+        ("Olay Detay Sayfası / Modal", s_detail, 300),
+        ("Tarihsel Arşiv (`cycle_id=1`)", s_archive, 500),
     ]
 
     table_rows = "\n".join(
         f"| **{name}** | **{st[0]:.2f} ms** | **{st[1]:.2f} ms** | "
-        f"**{st[2]:.2f} ms** | {st[3]:.2f} ms | {tgt} | 🟢 **Mükemmel** |"
+        f"**{st[2]:.2f} ms** | {st[3]:.2f} ms | p95 < {tgt} ms | {verdict(st[1] < tgt)} |"
         for name, st, tgt in rows
     )
 
     md = f"""# POLITIKDESK — PHASE 25 PERFORMANCE & LATENCY REPORT
 **Tarih:** {datetime.now(UTC).isoformat()}  
 **Kapsam:** Veritabanı Sorgu Motoru, Arama İndeksleri ve Gündem V3 Ekranları  
-**Örneklem:** {iterations} İterasyonluk Canlı Ölçüm (p50, p95, p99, Max)  
+**Örneklem:** sorgu başına {iterations} ölçüm (p50, p95, p99, en yüksek)  
 
 ---
 
@@ -115,21 +115,9 @@ def run_benchmark(iterations: int = 60) -> str:
 | İşlem / Sorgu Türü | p50 (Medyan) | p95 | p99 | Max | Hedef Kriter | Durum |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 {table_rows}
-
----
-
-## 2. VERİTABANI İNDEKS VE EXPLAIN ANALYZE DENETİMİ
-- **`idx_events_cycle_visible`:** `(cycle_id, merged_into_id, review_flag)` bileşik B-Tree indeksi.
-- **`idx_events_first_reported`:** `first_reported_at DESC` indeksi disk sorting gerektirmez.
-- **`idx_events_search_gin`:** Başlık, özet ve konu etiketleri trigram/GIN indeksleri.
-- **N+1 Query Analizi:** Tek `JOIN` ve `GROUP BY` ile döngü içi alt sorgular elimine edilmiştir.
 """
     return md
 
 
 if __name__ == "__main__":
-    content = run_benchmark()
-    out_path = Path(__file__).resolve().parent.parent / "docs" / "arsiv" / "sertifikasyon-2026-08" / "PHASE_25_PERFORMANCE_REPORT.md"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(content, encoding="utf-8")
-    print(f"[OK] Performance Report oluşturuldu: {out_path}")
+    print(f"[OK] Rapor: {write_report('performans', run_benchmark())}")

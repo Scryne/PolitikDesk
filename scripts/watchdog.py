@@ -37,7 +37,8 @@ if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 EXPECTED_CONTAINERS = ("pd-db", "pd-redis", "pd-api", "pd-worker", "pd-worker-llm", "pd-beat")
-API_URL = "http://127.0.0.1:8000/health/live"
+API_BASE = "http://127.0.0.1:8000"
+API_URL = f"{API_BASE}/health/live"
 HTTP_TIMEOUT = 10
 
 
@@ -118,9 +119,7 @@ def check_pipeline() -> list[str]:
         headers["X-API-Token"] = token
         headers["Authorization"] = f"Bearer {token}"
 
-    req = urllib.request.Request(
-        "http://localhost:8000/admin/pipeline-health", headers=headers
-    )
+    req = urllib.request.Request(f"{API_BASE}/admin/pipeline-health", headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as response:  # noqa: S310
             stages = json.loads(response.read())
@@ -154,6 +153,8 @@ def run(quiet: bool = False) -> int:
     header = f"[{stamp}] {'SAGLIKLI' if healthy else 'SORUN'}"
     lines = [header, *(f"  - {p}" for p in problems)]
     report = "\n".join(lines)
+    if problems or not quiet:
+        print(report)
 
     destination = log_path()
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -172,8 +173,13 @@ def run(quiet: bool = False) -> int:
                 source="watchdog",
                 action="pd status / pd logs / pd start komutlarını çalıştırın",
             )
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            # Alarm gitmediyse iz kalmalı; günlükte "SORUN" yazıp alarmın sessizce
+            # düşmesi, nöbetin çalıştığı yanılgısını üretir.
+            line = f"  - Alarm gönderilemedi: {type(exc).__name__}"
+            print(line)
+            with destination.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
 
     return 0 if healthy else 1
 
@@ -200,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
             print("[OK] Test alarmi basariyla iletildi.")
             return 0
         print("[UYARI] Webhook gonderilemedi veya PD_ALERT_WEBHOOK_URL tanimli degil.")
-        return 0
+        return 1
 
     return run(quiet=args.quiet)
 

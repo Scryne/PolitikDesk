@@ -1,11 +1,12 @@
 """Operational Resilience & Infrastructure Chaos Certification (Phase 28 / Phase E).
 
-Performs programmatic fault injection and resilience certification:
+Checks run by this script:
 1. Celery Queue & Worker Isolation: verifies LLM tasks are isolated to 'llm' queue.
-2. PostgreSQL Connection Pool Resiliency: verifies connection re-establishment on disconnect.
-3. Redis Cache & Lock Fallback: verifies lock safety and graceful degradation.
-4. LLM Exponential Backoff & Hybrid Fallback: verifies 429 handling and secondary model routing.
-5. Ingestion Circuit Breaker: verifies tripping on consecutive failures and half-open probe.
+2. PostgreSQL connection pool: checks a checkout/query/checkin round trip and the pool size.
+   It does NOT break a socket; reconnection is not exercised here.
+3. LLM fallback: checks that a fallback target is configured. No call is made, so 429
+   handling is not exercised here (see tests/test_llm_*).
+4. Ingestion Circuit Breaker: verifies tripping on consecutive failures and half-open probe.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ def certify_queue_isolation() -> bool:
 
 
 def certify_postgres_pool_resilience() -> bool:
-    """Verifies connection pool gracefully recovers from broken socket connections."""
+    """Checks one pool round trip; does not break a socket."""
     print("[*] Testing PostgreSQL Connection Pool Resilience:")
     pool = get_pool()
     initial_stats = pool.get_stats()
@@ -89,7 +90,7 @@ def certify_llm_hybrid_fallback() -> bool:
     target = client._fallback_target_for(task="extraction")  # noqa: SLF001
     print(f"    Fallback enabled: {settings.llm_fallback_enabled}, Target: {target}")
     assert client.settings.llm_fallback_enabled is True
-    print("    [PASS] LLM client configured with automatic fallback and budget guard.")
+    print("    [PASS] LLM client has fallback enabled (configuration check only).")
     return True
 
 
@@ -104,3 +105,4 @@ def run_all_chaos_certifications() -> bool:
 if __name__ == "__main__":
     success = run_all_chaos_certifications()
     print(f"\n[CHAOS CERTIFICATION RESULT] {'ALL PASS' if success else 'FAIL'}")
+    raise SystemExit(0 if success else 1)

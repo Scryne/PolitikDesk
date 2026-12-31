@@ -9,7 +9,9 @@ Kullanım:
 
 from __future__ import annotations
 
+import os
 import sys
+import tempfile
 
 # Windows konsolunda UTF-8 / cp1254 kodlama hatalarını önle
 if hasattr(sys.stdout, "reconfigure"):
@@ -43,7 +45,7 @@ def check_db_and_sources() -> tuple[bool, str]:
         cur.execute("SELECT slug, name, tier, kind, access_method, tos_status FROM sources;")
         db_sources = {row["slug"]: row for row in cur.fetchall()}
 
-    if len(cfgs) != len(db_sources) or len(cfgs) != 101:
+    if not cfgs or len(cfgs) != len(db_sources):
         return False, f"Source count mismatch: YAML={len(cfgs)}, DB={len(db_sources)}"
 
     mismatches = []
@@ -158,7 +160,9 @@ def check_backup_and_dr() -> tuple[bool, str]:
     checksum = compute_sha256(Path("pyproject.toml"))
 
     # Test corruption rejection
-    test_corrupt = Path("scratch/gate_corrupt_test.dump")
+    fd, name = tempfile.mkstemp(suffix=".dump")
+    os.close(fd)
+    test_corrupt = Path(name)
     test_corrupt.write_bytes(b"CORRUPTED_ARCHIVE_HEADER_INVALID")
     try:
         is_corrupt_rejected = not verify(test_corrupt)

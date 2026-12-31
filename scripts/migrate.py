@@ -62,6 +62,8 @@ def up(dsn: str) -> int:
     applied_count = 0
     with psycopg.connect(dsn, autocommit=False) as conn:
         with conn.cursor() as cur:
+            # İki süreç aynı anda koşarsa ikincisi bekler; oturum kilidi bağlantıyla kapanır.
+            cur.execute("SELECT pg_advisory_lock(hashtext('politikdesk.migrate'))")
             cur.execute(_BOOTSTRAP)
         conn.commit()
 

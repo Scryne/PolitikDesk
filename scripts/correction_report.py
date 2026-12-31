@@ -11,7 +11,6 @@ Kullanım:
 from __future__ import annotations
 
 import argparse
-import contextlib
 import sys
 from datetime import UTC, datetime
 from typing import Any
@@ -134,7 +133,7 @@ def print_report(stats: dict[str, Any], target_sample: int = 34, target_rate: fl
         print("\nSon İncelenen Olaylar:")
         for ev in stats["events"][:15]:
             has_fb = len(ev["feedbacks"]) > 0
-            flag = "🔴 DÜZELTME" if has_fb else "🟢 ONAYLI"
+            flag = "DÜZELTME" if has_fb else "İTİRAZ YOK"
             opened_at = ev["first_opened_at"]
             opened_str = opened_at.strftime("%d.%m %H:%M") if opened_at else "—"
             print(f"  [{flag}] #{ev['event_id']:<4} | {opened_str} | {ev['title'][:45]}")
@@ -169,8 +168,12 @@ def main() -> int:
 
     since_dt = None
     if not args.all and args.since:
-        with contextlib.suppress(ValueError):
+        try:
             since_dt = datetime.fromisoformat(args.since)
+        except ValueError:
+            parser.error(f"--since okunamadı: {args.since!r} (beklenen: YYYY-AA-GG)")
+        if since_dt.tzinfo is None:
+            since_dt = since_dt.replace(tzinfo=UTC)
 
     settings = get_settings()
     if not settings.database_url:

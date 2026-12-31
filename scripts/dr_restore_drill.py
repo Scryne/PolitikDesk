@@ -53,8 +53,6 @@ def run_dr_drill() -> dict:
         "pg_restore", "-U", "politikdesk", "-d", drill_db_name, "--clean", "--if-exists", "--no-owner", "/tmp/dr_drill.dump"
     ]
     sub_restore = subprocess.run(restore_cmd, capture_output=True, text=True)
-    if sub_restore.returncode != 0 and "errors ignored on restore" not in sub_restore.stderr:
-        pass
     restore_duration_s = time.perf_counter() - t0_restore
 
     # 5. Connect to restored DB and validate integrity
@@ -129,8 +127,14 @@ def run_dr_drill() -> dict:
             "orphan_evidence": orphan_evidence == 0,
             "active_cycle_is_one": active_cycles == 1,
         },
+        "restore_exit_code": sub_restore.returncode,
+        "restore_stderr": sub_restore.stderr.strip()[-500:],
         "success": (
-            primary_art_cnt == restored_art_cnt
+            sub_restore.returncode == 0
+            and primary_art_cnt == restored_art_cnt
+            and primary_evt_cnt == restored_evt_cnt
+            and primary_claim_cnt == restored_claim_cnt
+            and primary_ev_cnt == restored_ev_cnt
             and mismatch_counts == 0
             and orphan_articles == 0
             and orphan_claims == 0
@@ -142,3 +146,4 @@ def run_dr_drill() -> dict:
 if __name__ == "__main__":
     result = run_dr_drill()
     print(json.dumps(result, indent=2, default=str))
+    raise SystemExit(0 if result["success"] else 1)

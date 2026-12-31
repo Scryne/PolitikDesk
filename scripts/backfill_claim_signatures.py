@@ -74,7 +74,12 @@ def run(*, apply: bool) -> dict[str, int]:
                     cur.execute(
                         """
                         UPDATE evidence SET claim_id = %s
-                        WHERE claim_id = ANY(%s)
+                        WHERE id IN (
+                                -- İki mükerrer aynı makaleye bağlıysa yalnız biri taşınır;
+                                -- ikisi birden (claim_id, article_id) tekilliğini bozardı.
+                                SELECT DISTINCT ON (article_id) id FROM evidence
+                                WHERE claim_id = ANY(%s) ORDER BY article_id, id
+                          )
                           AND article_id NOT IN (
                                 SELECT article_id FROM evidence WHERE claim_id = %s
                           )

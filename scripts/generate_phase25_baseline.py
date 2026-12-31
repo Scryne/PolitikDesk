@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from pathlib import Path
 
 from politikdesk.db import connection, fetch_one
+from politikdesk.release import get_release_info
+from scripts._rapor import write_report
+from scripts.production_cycle import get_cycle_counts
 
 
 def generate_baseline() -> str:
@@ -23,16 +25,8 @@ def generate_baseline() -> str:
         )
         cycles = [dict(r) for r in cur.fetchall()]
 
-        # 3. Active vs Legacy stats
-        cur.execute("SELECT count(*) as art_cnt FROM articles WHERE cycle_id = 1;")
-        legacy_articles = fetch_one(cur)["art_cnt"]
-        cur.execute("SELECT count(*) as art_cnt FROM articles WHERE cycle_id = 2;")
-        active_articles = fetch_one(cur)["art_cnt"]
-
-        cur.execute("SELECT count(*) as evt_cnt FROM events WHERE cycle_id = 1;")
-        legacy_events = fetch_one(cur)["evt_cnt"]
-        cur.execute("SELECT count(*) as evt_cnt FROM events WHERE cycle_id = 2;")
-        active_events = fetch_one(cur)["evt_cnt"]
+        # 3. Döngü başına sayımlar
+        per_cycle = {c["id"]: get_cycle_counts(c["id"], conn) for c in cycles}
 
         # 4. Freshness
         cur.execute(
@@ -82,12 +76,19 @@ def generate_baseline() -> str:
         adapters = [dict(r) for r in cur.fetchall()]
 
     multi_pct = round(
-        clustering_stats["multi_article_events"] * 100.0 / clustering_stats["total_events"], 2
+        clustering_stats["multi_article_events"] * 100.0 / max(clustering_stats["total_events"], 1), 2
     )
     single_pct = round(
-        clustering_stats["single_article_events"] * 100.0 / clustering_stats["total_events"], 2
+        clustering_stats["single_article_events"] * 100.0 / max(clustering_stats["total_events"], 1), 2
     )
 
+    counts_text = "\n".join(f"| {name} | {n} |" for name, n in counts.items())
+    cycles_text = "\n".join(
+        f"| `{c['cycle_key']}` | {c['status']} | {c['started_at']} | {n['articles']} | "
+        f"{n['events']} | {n['claims']} | {n['evidence']} |"
+        for c in cycles
+        for n in [per_cycle[c["id"]]]
+    )
     kinds_text = "\n".join(f"  - `{k['kind']}`: {k['cnt']}" for k in kinds)
     adapters_text = "\n".join(f"  - `{a['adapter']}`: {a['cnt']}" for a in adapters)
 
@@ -97,28 +98,22 @@ def generate_baseline() -> str:
 
     md = f"""# POLITIKDESK — PHASE 25 IMMUTABLE BASELINE AUDIT
 **Tarih:** {datetime.now(UTC).isoformat()}  
-**Git SHA:** `8dd21ec200d25a7d9d65e20a40d15cca557c37af` (main)  
-**Pytest:** 2.599 / 2.599 Passed (%100 Başarı)  
-**Production Gates:** 7 / 7 Passed  
-**Docker Stack:** 7 / 7 Up & Healthy  
+**Git SHA:** `{get_release_info(include_db_schema=False).git_sha or "bilinmiyor"}`  
+**Kapsam:** yalnız veritabanı sayımları. Test, kapı ve konteyner durumu burada ölçülmez.  
 
 ---
 
 ## 1. Veritabanı Varlık Sayımları
-| Tablo Adı | Toplam Kayıt | Arşivlenmiş (`legacy_cycle_0`) | Aktif (`prod_cycle_20260824`) |
-|---|:---:|:---:|:---:|
-| **Articles (Makaleler)** | **{counts['articles']}** | {legacy_articles} | {active_articles} |
-| **Events (Olaylar)** | **{counts['events']}** | {legacy_events} | {active_events} |
-| **Claims (İddialar)** | **{counts['claims']}** | 11.790 | 15 |
-| **Evidence (Kanıtlar)** | **{counts['evidence']}** | 14.906 | 15 |
-| **Sources (Kaynaklar)** | **{counts['sources']}** | - | 101 |
-| **Publication Cycles** | **{counts['publication_cycles']}** | 1 (`archived`) | 1 (`active`) |
+| Tablo | Kayıt |
+|---|:---:|
+{counts_text}
 
 ---
 
-## 2. Publication Cycles
-- **Cycle #1:** `{cycles[0]['cycle_key']}` | `{cycles[0]['status']}` | `{cycles[0]['started_at']}`
-- **Cycle #2:** `{cycles[1]['cycle_key']}` | `{cycles[1]['status']}` | `{cycles[1]['started_at']}`
+## 2. Yayın Döngüleri
+| Döngü | Durum | Başlangıç | Makale | Olay | İddia | Kanıt |
+|---|---|---|:---:|:---:|:---:|:---:|
+{cycles_text}
 
 ---
 
@@ -147,26 +142,9 @@ def generate_baseline() -> str:
 {kinds_text}
 - **Adaptöre Göre:**
 {adapters_text}
-
----
-
-## 6. Docker Stack & Canlı HTTP Uç Noktaları
-- `pd-api` (Healthy - 127.0.0.1:8000)
-- `pd-beat` (Up)
-- `pd-db` (Healthy - 127.0.0.1:5432)
-- `pd-redis` (Healthy - 127.0.0.1:6379)
-- `pd-rsshub` (Up - 127.0.0.1:1200)
-- `pd-worker` (Up)
-- `pd-worker-llm` (Up)
-
-Tüm 8 canlı HTTP uç noktası 200 OK ile doğrulanmıştır.
 """
     return md
 
 
 if __name__ == "__main__":
-    content = generate_baseline()
-    out_path = Path(__file__).resolve().parent.parent / "docs" / "arsiv" / "sertifikasyon-2026-08" / "PHASE_25_BASELINE.md"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(content, encoding="utf-8")
-    print(f"[OK] Baseline oluşturuldu: {out_path}")
+    print(f"[OK] Rapor: {write_report('taban', generate_baseline())}")

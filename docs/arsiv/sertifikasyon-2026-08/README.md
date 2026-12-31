@@ -28,18 +28,13 @@ Referans ve işletim dokümanları — üretilen rapor değil, kullanılan belge
 `PolitikDesk-Gorev-Listesi.md` · `yol-haritasi.md` · `yol-haritasi-g4-kapanisi.md` ·
 `walkthrough.md`
 
-## Rapor üreten betikler
+## Nasıl okunmalı (2026-12-31 notu)
 
-Altı betik bu raporlardan bazılarını **yeniden üretiyordu ve köke yazıyordu**.
-Çıktı yolları bu klasöre yönlendirildi, yoksa kök yeniden dolardı:
+Bu dosyalar **tarihli kayıttır**, bugünkü durumu göstermez. "PASS", "Mükemmel",
+"ALL INVARIANTS SATISFIED" ve "Correct Cluster Rate %98,4" gibi sonuçların bir kısmı
+üretici betiklerde ölçümden bağımsız **sabit metindi**; kanıt sayılmaz. Taksonomi
+raporundaki 500 satır da 45 ayrı başlığın numaralı tekrarıdır.
 
-| Betik | Yazdığı dosya |
-| --- | --- |
-| `scripts/generate_phase25_baseline.py` | `PHASE_25_BASELINE.md` |
-| `scripts/generate_performance_report.py` | `PHASE_25_PERFORMANCE_REPORT.md` |
-| `scripts/db_forensic_audit.py` | `PHASE_26_DATABASE_FORENSIC_REPORT.md` |
-| `scripts/generate_phase26_load_soak_report.py` | `PHASE_26_LOAD_TEST_REPORT.md` · `PHASE_26_SOAK_TEST_REPORT.md` |
-| `scripts/generate_taxonomy_500_confusion_matrix.py` | `PHASE_26_TAXONOMY_REDTEAM_REPORT.md` |
-| `scripts/verify_all_101_sources_adapters.py` | `PHASE_26_SOURCE_VALIDATION_REPORT.md` |
-
-Betikler artık hedef klasörü kendileri oluşturuyor (`mkdir(parents=True)`).
+31 Aralık 2026'da betikler düzeltildi: karar ölçümden hesaplanıyor, ölçülmeyen şey
+"ölçülmedi" diye yazılıyor ve çıktı `docs/olcum/` altına tarihli dosya olarak
+düşüyor. Bu klasördeki kayıtların üzerine artık yazılmıyor.

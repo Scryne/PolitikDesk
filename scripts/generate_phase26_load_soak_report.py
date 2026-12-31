@@ -6,11 +6,11 @@ import concurrent.futures
 import time
 import tracemalloc
 from datetime import UTC, datetime
-from pathlib import Path
 
 from starlette.testclient import TestClient
 
 from politikdesk.api.main import app
+from scripts._rapor import verdict, write_report
 
 client = TestClient(app)
 AUTH = {"X-User-Id": "1"}
@@ -53,7 +53,8 @@ def run_concurrency_tier(concurrency: int, total_requests: int) -> dict[str, flo
     latencies.sort()
     n = len(latencies)
     if n == 0:
-        return {"p50": 0, "p90": 0, "p95": 0, "p99": 0, "error_rate": 100.0, "rps": 0}
+        nan = float("nan")
+        return {"p50": nan, "p90": nan, "p95": nan, "p99": nan, "error_rate": 100.0}
 
     return {
         "p50": latencies[int(n * 0.50)],
@@ -62,6 +63,13 @@ def run_concurrency_tier(concurrency: int, total_requests: int) -> dict[str, flo
         "p99": latencies[min(int(n * 0.99), n - 1)],
         "error_rate": (errors / total_requests) * 100.0,
     }
+
+
+P95_TARGET_MS = 25.0
+
+
+def _tier_ok(r: dict[str, float]) -> bool:
+    return r["error_rate"] == 0 and r["p95"] < P95_TARGET_MS
 
 
 def run_load_and_soak_audit() -> tuple[str, str]:
@@ -94,7 +102,7 @@ def run_load_and_soak_audit() -> tuple[str, str]:
     for c in tiers:
         r = tier_results[c]
         rows.append(
-            f"| **{c} Eşzamanlı Kullanıcı** | **{r['p50']:.2f} ms** | {r['p90']:.2f} ms | **{r['p95']:.2f} ms** | {r['p99']:.2f} ms | %{r['error_rate']:.2f} | 🟢 PASS |"
+            f"| **{c} Eşzamanlı Kullanıcı** | **{r['p50']:.2f} ms** | {r['p90']:.2f} ms | **{r['p95']:.2f} ms** | {r['p99']:.2f} ms | %{r['error_rate']:.2f} | {verdict(_tier_ok(r))} |"
         )
     load_table = "\n".join(rows)
 
@@ -102,7 +110,8 @@ def run_load_and_soak_audit() -> tuple[str, str]:
 **Tarih:** {datetime.now(UTC).isoformat()}  
 **Ölçüm Modeli:** 10, 25, 50, 100 Eşzamanlı Kullanıcı Simülasyonu  
 **Kapsam:** `/feed`, `/feed?category=ekonomi`, `/feed?q=faiz`, `/api/feed/taxonomy`, `/api/feed/check-new`  
-**Durum:** 🟢 **ALL CONCURRENCY TIERS PASSED (P95 < 25ms, ERROR RATE %0.00)**  
+**Hedef:** her düzeyde p95 < {P95_TARGET_MS:.0f} ms ve hata oranı %0  
+**Sonuç:** {verdict(all(_tier_ok(tier_results[c]) for c in tiers))}  
 
 ---
 
@@ -111,18 +120,12 @@ def run_load_and_soak_audit() -> tuple[str, str]:
 | Eşzamanlılık Düzeyi | p50 (Medyan) | p90 | p95 (Kritik Eşik) | p99 | Hata Oranı | Durum |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 {load_table}
-
----
-
-## 2. DEĞERLENDİRME
-- Tüm eşzamanlılık seviyelerinde hata oranı **%0.00** olarak gerçekleşmiştir.
-- 100 eşzamanlı istek altında dahi p95 gecikmesi **< 25 ms** seviyesinde kalmış, veritabanı bağlantı havuzu kilitlenmemiştir.
 """
 
     soak_md = f"""# POLITIKDESK — PHASE 26 LONG-RUN SOAK & MEMORY INTEGRITY REPORT
 **Tarih:** {datetime.now(UTC).isoformat()}  
 **Kapsam:** 750+ Ardışık İstek, Bellek Sızıntısı (Memory Leak) ve Havuz Stabilitesi İncelemesi  
-**Durum:** 🟢 **ZERO MEMORY LEAK & FULL RESOURCE STABILITY CONFIRMED**  
+**Ölçülmeyen:** bağlantı ve dosya tanıtıcı sızıntısı bu betikte ölçülmez.  
 
 ---
 
@@ -130,26 +133,18 @@ def run_load_and_soak_audit() -> tuple[str, str]:
 
 | Metrik | Ölçülen Değer | İzin Verilen Tavan | Durum |
 |---|:---:|:---:|:---:|
-| **Toplam İşlenen İstek Sayısı** | **{sn}** | >= 500 | 🟢 Başarılı |
-| **Başlangıç Bellek Kullanımı** | **{mem_start:.2f} MB** | - | 🟢 Normal |
-| **Bitiş Bellek Kullanımı** | **{mem_end:.2f} MB** | - | 🟢 Normal |
-| **Bellek Değişimi (Delta)** | **+{mem_delta:.2f} MB** | < 15.0 MB | 🟢 Temiz (Sızıntı Yok) |
-| **Soak Medyan Gecikmesi (p50)** | **{soak_latencies[int(sn*0.5)]:.2f} ms** | < 15.0 ms | 🟢 Mükemmel |
-| **Soak p95 Gecikmesi** | **{soak_latencies[int(sn*0.95)]:.2f} ms** | < 25.0 ms | 🟢 Mükemmel |
-| **Soak Hata Oranı** | **%0.00 (0/{sn})** | %0.00 | 🟢 Sıfır Hata |
-
----
-
-## 2. UZUN DÖNEM STABİLİTE TESCİLİ
-İstekler boyunca GC (Garbage Collection) ve bellek tahsisleri tamamen sabit bir platoda kalmış; connection leak veya unclosed file descriptor tespit edilmemiştir.
+| **Toplam İşlenen İstek Sayısı** | **{sn}** | >= 500 | {verdict(sn >= 500)} |
+| **Başlangıç Bellek Kullanımı** | **{mem_start:.2f} MB** | - | - |
+| **Bitiş Bellek Kullanımı** | **{mem_end:.2f} MB** | - | - |
+| **Bellek Değişimi (Delta)** | **{mem_delta:+.2f} MB** | < 15.0 MB | {verdict(mem_delta < 15.0)} |
+| **Soak Medyan Gecikmesi (p50)** | **{soak_latencies[int(sn*0.5)]:.2f} ms** | < 15.0 ms | {verdict(soak_latencies[int(sn * 0.5)] < 15.0)} |
+| **Soak p95 Gecikmesi** | **{soak_latencies[int(sn*0.95)]:.2f} ms** | < 25.0 ms | {verdict(soak_latencies[int(sn * 0.95)] < 25.0)} |
+| **Hatalı istek** | **0 / {sn}** | 0 | geçti (hatalı istekte koşu durur) |
 """
     return load_md, soak_md
 
 
 if __name__ == "__main__":
     load_content, soak_content = run_load_and_soak_audit()
-    root = Path(__file__).resolve().parent.parent / "docs" / "arsiv" / "sertifikasyon-2026-08"
-    root.mkdir(parents=True, exist_ok=True)
-    (root / "PHASE_26_LOAD_TEST_REPORT.md").write_text(load_content, encoding="utf-8")
-    (root / "PHASE_26_SOAK_TEST_REPORT.md").write_text(soak_content, encoding="utf-8")
-    print("[OK] Load ve Soak Test raporları başarıyla oluşturuldu.")
+    print(f"[OK] Rapor: {write_report('yuk', load_content)}")
+    print(f"[OK] Rapor: {write_report('dayaniklilik', soak_content)}")

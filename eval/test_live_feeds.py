@@ -1,7 +1,11 @@
+"""Akış adresi yoklaması; ağa çıkar, yalnız elle koşulur: python -m eval.test_live_feeds"""
+
 import httpx
 
+from politikdesk.ingestion.http import USER_AGENT
+
 client = httpx.Client(
-    headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+    headers={"User-Agent": USER_AGENT},
     follow_redirects=True,
 )
 candidates = [
@@ -19,10 +23,17 @@ candidates = [
     ("trt", "https://www.trthaber.com/gundem_articles.rss"),
     ("haberturk", "https://www.haberturk.com/rss/manset.xml"),
 ]
-for name, url in candidates:
-    try:
-        r = client.get(url, timeout=6.0)
-        is_xml = "<rss" in r.text[:300] or "<feed" in r.text[:300] or "<?xml" in r.text[:300]
-        print(f"{name:<12}: {r.status_code} len={len(r.text)} is_xml={is_xml}")
-    except Exception as e:
-        print(f"{name:<12}: ERROR {e}")
+
+
+def main() -> None:
+    for name, url in candidates:
+        try:
+            r = client.get(url, timeout=6.0)
+            is_xml = "<rss" in r.text[:300] or "<feed" in r.text[:300] or "<?xml" in r.text[:300]
+            print(f"{name:<12}: {r.status_code} len={len(r.text)} is_xml={is_xml}")
+        except Exception as e:
+            print(f"{name:<12}: ERROR {e}")
+
+
+if __name__ == "__main__":
+    main()

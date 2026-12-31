@@ -30,22 +30,13 @@ from typing import Any
 
 import httpx
 
+from politikdesk.ingestion.http import USER_AGENT
+
 BASE = "https://www.kap.org.tr"
 
-# Tarayıcı benzeri başlık BİLİNÇLİ kullanılıyor: amaç engel aşmak değil,
-# "engel bota mı özel, herkese mi?" sorusunu yanıtlamak. 19 Ağustos
-# ölçümünde iki başlık da AYNI sonucu verdi — yani hedefli bir bot
-# engeli yok, uç herkese kapalı.
-BROWSER_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/128.0 Safari/537.36"
-    ),
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "tr-TR,tr;q=0.9",
-}
-
-BOT_HEADERS = {"User-Agent": "PolitikDesk/1.0 (+arastirma)"}
+# Ölçüm kendi kimliğimizle yapılır. 19 Ağustos 2026'da tarayıcı başlığıyla da
+# denenmiş ve AYNI sonuç alınmıştı (ADR-007): uç bota özel değil, herkese kapalı.
+BOT_HEADERS = {"User-Agent": USER_AGENT}
 
 # 19 Ağustos 2026'da denenen uçlar ve alınan yanıtlar.
 CANDIDATE_ENDPOINTS: tuple[tuple[str, str], ...] = (
@@ -68,7 +59,7 @@ def _dene(client: httpx.Client, url: str) -> str:
 def main() -> int:
     bulgular: dict[str, Any] = {}
 
-    with httpx.Client(timeout=30.0, follow_redirects=True, headers=BROWSER_HEADERS) as c:
+    with httpx.Client(timeout=30.0, follow_redirects=True, headers=BOT_HEADERS) as c:
         print("1) Site ayakta mi?")
         for ad, yol in (("ana sayfa", "/tr/"), ("bildirim sorgu", "/tr/bildirim-sorgu")):
             sonuc = _dene(c, BASE + yol)
@@ -76,7 +67,7 @@ def main() -> int:
             bulgular[ad] = sonuc
 
         print("\n2) robots.txt okunabiliyor mu? (izin beyani)")
-        for ad, h in (("bot UA", BOT_HEADERS), ("tarayici UA", BROWSER_HEADERS)):
+        for ad, h in (("bot UA", BOT_HEADERS),):
             try:
                 r = httpx.get(f"{BASE}/robots.txt", headers=h, timeout=20.0)
                 durum = f"HTTP {r.status_code}"

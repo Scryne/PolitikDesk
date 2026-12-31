@@ -431,7 +431,11 @@ def drill(path: Path | None = None, keep_db: bool = False) -> bool:
         return False
 
     print(f"\n[3/5] İzole geçici test veritabanına ({temp_db}) yükleniyor...")
-    ok = restore(dump_file, into=temp_db, force=True)
+    try:
+        ok = restore(dump_file, into=temp_db)
+    except SystemExit as exc:
+        print(f"  [HATA] {exc}")
+        ok = False
     if not ok:
         print(f"[HATA] '{temp_db}' üzerine geri yükleme başarısız!")
         if not keep_db:
@@ -451,7 +455,7 @@ def drill(path: Path | None = None, keep_db: bool = False) -> bool:
             database=temp_db,
         )
         print("  [OK] Vektör arama ve kanıt sorguları başarıyla çalıştırıldı.")
-    except Exception as e:
+    except (Exception, SystemExit) as e:  # `_psql` SystemExit atar
         print(f"  [HATA] Uygulama sorgu duman testi başarısız: {e}")
         if not keep_db:
             _psql(f'DROP DATABASE IF EXISTS "{temp_db}"')
@@ -477,7 +481,7 @@ def drill(path: Path | None = None, keep_db: bool = False) -> bool:
 
     print("=" * 65)
     print("[SONUÇ] FELAKET KURTARMA TATBİKATI BAŞARIYLA TAMAMLANDI.")
-    print("        Sistem, yedekten sıfır veri kaybıyla ayağa kalkabilir durumda.")
+    print("        Yedekteki satır sayıları geri yüklenen veritabanıyla aynı.")
     print("=" * 65)
     return True
 

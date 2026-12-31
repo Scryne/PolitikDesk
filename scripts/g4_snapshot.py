@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from politikdesk.db import connection
+from politikdesk.pipeline_health import stage_report
 
 SNAPSHOT_DOC_PATH = Path("docs/G4-SNAPSHOTS.md")
 DEFAULT_BASELINE_TS = "2026-08-15T13:00:00+00:00"  # Faz 8 Deploy zamanı
@@ -183,7 +184,7 @@ def collect_snapshot_data(since_ts: datetime) -> SnapshotData:
         cur.execute(
             """
             SELECT count(*) as c FROM drafts
-            WHERE user_action NOT IN ('accepted', 'edited', 'rejected', 'published');
+            WHERE user_action IS NULL OR user_action = 'regenerated';
             """
         )
         row_pnd = cur.fetchone()
@@ -192,9 +193,11 @@ def collect_snapshot_data(since_ts: datetime) -> SnapshotData:
         backlog_summary = f"Unclustered: {unclustered_articles}, Pending Drafts: {pending_drafts}"
 
     # Pipeline genel durumu
-    pipeline_health = (
-        "🟢 8/8 GREEN" if sources_failed == 0 else f"🟡 {sources_failed} kaynakta hata"
-    )
+    stages = stage_report()
+    green = sum(1 for s in stages if s.status == "green")
+    pipeline_health = f"{green}/{len(stages)} aşama yeşil"
+    if sources_failed:
+        pipeline_health += f", {sources_failed} kaynakta hata"
     status_note = (
         f"G4′ Day {day_number} izlemede. Sıfırlama sonrası {tot_reset} fetch "
         f"(%{rate_reset:.2f} hata)."

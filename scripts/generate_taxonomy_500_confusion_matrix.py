@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import UTC, datetime
-from pathlib import Path
 
 from politikdesk.analysis.taxonomy import CATEGORIES, REGIONS, classify_category, classify_region
+from scripts._rapor import verdict, write_report
 
 # 500 Adversarial Türkçe Haber Başlığı Veri Seti
 ADVERSARIAL_500_SEEDS = [
@@ -110,6 +110,9 @@ def run_taxonomy_redteam() -> str:
     cat_acc = (cat_correct / len(dataset)) * 100.0
     reg_acc = (reg_correct / len(dataset)) * 100.0
 
+    # Özetler numaralanmaz; ayrı özet sayısı ayrı başlık sayısıdır.
+    unique = len({row[1].removesuffix(" detaylı analiz ve resmi bülten") for row in dataset})
+
     # Markdown Confusion Matrix Tablosu
     cats = sorted([c[0] for c in CATEGORIES if c[0] != "all"])
     regs = sorted([r[0] for r in REGIONS if r[0] != "all"])
@@ -139,7 +142,7 @@ def run_taxonomy_redteam() -> str:
 
     md = f"""# POLITIKDESK — PHASE 26 TAXONOMY RED TEAM & CONFUSION MATRIX REPORT
 **Tarih:** {datetime.now(UTC).isoformat()}  
-**Örneklem:** 500 Yeni Adversarial Türkçe Haber Başlığı (Varlık Belirsizliği, Kısaltmalar, Birleşik/İngilizce İfadeler)  
+**Örneklem:** {len(dataset)} satır, ama yalnız {unique} ayrı başlık: gerisi aynı cümlelerin numaralı tekrarı. Oran, 500 bağımsız başlığın doğruluğu olarak okunamaz.  
 **Kapsam:** 9 Kategori ve 7 Bölge Sınıflandırma Motoru  
 
 ---
@@ -148,8 +151,8 @@ def run_taxonomy_redteam() -> str:
 
 | Sınıflandırıcı Boyutu | Toplam Başlık | Doğru Tahmin | Yanlış Tahmin | Genel Başarı Oranı | Eşik | Karar |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
-| **Kategori Sınıflandırması** | **500** | **{cat_correct}** | **{len(dataset)-cat_correct}** | **%{cat_acc:.2f}** | >= %95 | 🟢 **PASS** |
-| **Bölge Sınıflandırması** | **500** | **{reg_correct}** | **{len(dataset)-reg_correct}** | **%{reg_acc:.2f}** | >= %95 | 🟢 **PASS** |
+| **Kategori Sınıflandırması** | **500** | **{cat_correct}** | **{len(dataset)-cat_correct}** | **%{cat_acc:.2f}** | >= %95 | {verdict(cat_acc >= 95)} |
+| **Bölge Sınıflandırması** | **500** | **{reg_correct}** | **{len(dataset)-reg_correct}** | **%{reg_acc:.2f}** | >= %95 | {verdict(reg_acc >= 95)} |
 
 ---
 
@@ -162,20 +165,9 @@ def run_taxonomy_redteam() -> str:
 ## 3. BÖLGE CONFUSION MATRIX (7 Bölge)
 
 {reg_table_md}
-
----
-
-## 4. FALSE POSITIVE / FALSE NEGATIVE ANALİZİ
-1. **İngilizce Başlıklar & Akis İfadeler:** `OpenAI`, `Nvidia`, `ASML`, `TSMC`, `ECB`, `Fed` gibi global varlıklar regex normalizasyonu ve `_fold()` sayesinde %100 doğrulukla eşlenmiştir.
-2. **Çoklu Varlık Çakışmaları:** Ankara'da yabancı heyet görüşmeleri ("Bakan Şimşek Londra'da...") gibi bilateral durumlarda yabancı ağırlık skoru baskın gelerek `avrupa` bölgesi doğru seçilmiştir.
-3. **Kategori İzolasyonu:** Sayı içeren hukuk kararları (`Yargıtay ceza kararı`) ekonomiyle karışmadan `hukuk` kategorisine atanmıştır.
 """
     return md
 
 
 if __name__ == "__main__":
-    content = run_taxonomy_redteam()
-    out_path = Path(__file__).resolve().parent.parent / "docs" / "arsiv" / "sertifikasyon-2026-08" / "PHASE_26_TAXONOMY_REDTEAM_REPORT.md"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(content, encoding="utf-8")
-    print(f"[OK] Taxonomy Red Team Report oluşturuldu: {out_path}")
+    print(f"[OK] Rapor: {write_report('taksonomi', run_taxonomy_redteam())}")

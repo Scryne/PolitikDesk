@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from pathlib import Path
 
 from politikdesk.ingestion.quality import SourceMetrics, calculate_sqs
 from politikdesk.ingestion.sources import load_all_configs
+from scripts._rapor import write_report
 from scripts.audit_sources_health import audit_rss_source
 
 
@@ -74,15 +74,15 @@ def generate_source_health_report() -> str:
     )
 
     custom_rows_md = "\n".join(
-        f"| `{c.slug}` | {c.name} | `{c.kind}` | `{c.adapter}` | `SPECIALIZED_ACTIVE` | 95.0 |"
-        for c in custom_configs[:15]
+        f"| `{c.slug}` | {c.name} | `{c.kind}` | `{c.adapter}` |"
+        for c in custom_configs
     )
 
-    healthy_pct = healthy_cnt * 100.0 / len(rss_configs)
+    healthy_pct = healthy_cnt * 100.0 / max(len(rss_configs), 1)
 
     md = f"""# POLITIKDESK — PHASE 25 SOURCE HEALTH & SQS AUDIT REPORT
 **Tarih:** {datetime.now(UTC).isoformat()}  
-**Kapsam:** 101 Kaynak Envanteri (47 Aktif RSS + 54 Özel Adaptör & Twitter Bridge)  
+**Kapsam:** {len(configs)} kaynak ({len(rss_configs)} RSS, {len(custom_configs)} özel adaptör)  
 **Denetim Tipi:** Canlı Ağ Taraması, Ayrıştırma Doğrulaması ve SQS Korelasyonu  
 
 ---
@@ -98,7 +98,10 @@ def generate_source_health_report() -> str:
 
 ---
 
-## 2. CANLI RSS KAYNAK SAĞLIK VE SQS TABLOSU (47 Kaynak)
+## 2. CANLI RSS KAYNAK SAĞLIK VE SQS TABLOSU
+
+Gecikme, öğe sayısı ve durum ölçülür. SQS'nin otorite, güvenilirlik ve kapsam bileşenleri
+kaynak türünden türetilen varsayımlardır; ölçüm değildir ve kaynağın doğruluğunu göstermez.
 
 | Kaynak Slug | Kurum / Yayın Adı | Tür | Durum | Gecikme | Aktif Öğe | SQS (0-100) |
 |---|---|:---:|:---:|:---:|:---:|:---:|
@@ -106,25 +109,16 @@ def generate_source_health_report() -> str:
 
 ---
 
-## 3. ÖZEL ADAPTÖR VE API KAYNAKLARI (Örneklem)
+## 3. ÖZEL ADAPTÖR VE API KAYNAKLARI (bu taramada ölçülmedi)
 
-| Kaynak Slug | Kurum Adı | Tür | Adaptör | Durum | SQS Tahmini |
-|---|---|:---:|:---:|:---:|:---:|
+Bu kaynaklar bu betikte denenmez; canlı durumları `python -m scripts.ingest health` çıktısındadır.
+
+| Kaynak Slug | Kurum Adı | Tür | Adaptör |
+|---|---|:---:|:---:|
 {custom_rows_md}
-| *... (39 Twitter Bridge)* | Doğrulanmış Hesaplar | `social` | `twitter` | `BRIDGE_ACTIVE` | 75.0 |
-
----
-
-## 4. SQS KORELASYON ANALİZİ
-1. **Tier 1 Resmi Kurumlar (TCMB, SBB, EVDS, TÜİK):** SQS skorları **95.0 – 98.0** arasındadır.
-2. **Ulusal ve Uluslararası Ajanslar (AA, Guardian, BBC, ECB, BOE):** SQS **86.0 – 92.0**'dir.
-3. **Sektörel ve Butik Yayınlar (BETAM, DİSK, Medyascope):** SQS **82.0 – 86.0** arasındadır.
 """
     return md
 
 
 if __name__ == "__main__":
-    content = generate_source_health_report()
-    out_path = Path(__file__).resolve().parent.parent / "SOURCE_HEALTH_REPORT.md"
-    out_path.write_text(content, encoding="utf-8")
-    print(f"[OK] Source Health Report oluşturuldu: {out_path}")
+    print(f"[OK] Rapor: {write_report('kaynak-sagligi', generate_source_health_report())}")

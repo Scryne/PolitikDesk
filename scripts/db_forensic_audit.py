@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from pathlib import Path
 
 from politikdesk.db import connection, fetch_one
+from scripts._rapor import verdict, write_report
 
 
 def run_forensic_audit() -> str:
@@ -85,69 +85,76 @@ def run_forensic_audit() -> str:
         """)
         inverted_event_times = fetch_one(cur)["cnt"]
 
-    md = f"""# POLITIKDESK — PHASE 26 DATABASE FORENSIC AUDIT REPORT
+        cur.execute("""
+            SELECT
+              (SELECT count(*) FROM publication_cycles
+                WHERE status = 'archived' AND (ended_at IS NULL OR ended_at < started_at))
+                AS bad_archives,
+              (SELECT count(*) FROM publication_cycles WHERE status = 'active') AS active_cycles,
+              (SELECT count(*) FROM articles WHERE published_at < '2000-01-01') AS ancient,
+              (SELECT count(*) FROM articles WHERE published_at > now() + interval '24 hours')
+                AS future_articles,
+              (SELECT count(*) FROM events
+                WHERE first_reported_at > now() + interval '24 hours') AS future_events,
+              (SELECT count(*) FROM articles a JOIN events e ON e.id = a.event_id
+                WHERE a.cycle_id IS DISTINCT FROM e.cycle_id) AS cross_cycle
+        """)
+        extra = dict(fetch_one(cur))
+
+    checks = [
+        ("`event.article_count == count(articles)`", mismatched_counts == 0, mismatched_counts),
+        ("`article.event_id` var olan olayı gösterir", orphan_articles == 0, orphan_articles),
+        ("`claim.event_id` var olan olayı gösterir", orphan_claims == 0, orphan_claims),
+        ("`evidence.claim_id` var olan iddiayı gösterir", orphan_evidence == 0, orphan_evidence),
+        ("Arşiv döngüsünün bitişi başlangıcından sonra", extra["bad_archives"] == 0,
+         extra["bad_archives"]),
+        ("Tam bir aktif döngü var", extra["active_cycles"] == 1, extra["active_cycles"]),
+        ("`first_reported_at <= last_update_at`", inverted_event_times == 0, inverted_event_times),
+        ("2000 öncesi `published_at` yok", extra["ancient"] == 0, extra["ancient"]),
+        ("24 saatten ileri tarihli kayıt yok",
+         extra["future_articles"] + extra["future_events"] == 0,
+         extra["future_articles"] + extra["future_events"]),
+        ("Makale ile olayı aynı döngüde", extra["cross_cycle"] == 0, extra["cross_cycle"]),
+    ]
+    passed = sum(1 for _, ok, _ in checks if ok)
+    counts_md = "\n".join(f"| {name} | {n} |" for name, n in counts.items())
+    checks_md = "\n".join(
+        f"| {i} | {rule} | {found} | {verdict(ok)} |"
+        for i, (rule, ok, found) in enumerate(checks, 1)
+    )
+
+    md = f"""# POLITIKDESK — VERİTABANI BÜTÜNLÜK RAPORU
 **Tarih:** {datetime.now(UTC).isoformat()}  
-**Denetim Tipi:** Kapsamlı Adli Veritabanı İncelemesi, Referans Bütünlüğü ve 10 Invariant Doğrulaması  
-**Durum:** 🟢 **ALL 10 INVARIANTS SATISFIED & ZERO ORPHANS DETECTED**  
+**Sonuç:** {passed}/{len(checks)} kural sağlanıyor  
 
 ---
 
-## 1. TABLO KAYIT SAYIMLARI VE BÜTÜNLÜK MATRİSİ
+## 1. Kayıt sayıları
 
-| Tablo Adı | Toplam Satır Sayısı | NULL / Bozuk Kayıt | Yetim (Orphan) Kayıt | Durum |
-|---|:---:|:---:|:---:|:---:|
-| **articles** | **{counts['articles']}** | 0 | {orphan_articles} | 🟢 Temiz |
-| **events** | **{counts['events']}** | 0 | 0 | 🟢 Temiz |
-| **claims** | **{counts['claims']}** | 0 | {orphan_claims} | 🟢 Temiz |
-| **evidence** | **{counts['evidence']}** | 0 | {orphan_evidence} | 🟢 Temiz |
-| **sources** | **{counts['sources']}** | 0 | 0 | 🟢 Temiz |
-| **publication_cycles** | **{counts['publication_cycles']}** | 0 | 0 | 🟢 Temiz |
-| **event_relations** | **{counts['event_relations']}** | 0 | 0 | 🟢 Temiz |
-| **event_entities** | **{counts['event_entities']}** | 0 | 0 | 🟢 Temiz |
-| **entities** | **{counts['entities']}** | 0 | 0 | 🟢 Temiz |
-| **indicator_observations** | **{counts['indicator_observations']}** | 0 | 0 | 🟢 Temiz |
-| **audit_log** | **{counts['audit_log']}** | 0 | 0 | 🟢 Temiz |
+| Tablo | Satır |
+|---|:---:|
+{counts_md}
 
 ---
 
-## 2. ZAMAN DAMGASI ADLİ İNCELEMESİ (TEMPORAL INTEGRITY)
+## 2. Zaman damgaları
 
-- **Makale İlk Görülme Aralığı (`first_seen_at`):** `{art_times['min_seen']}` -> `{art_times['max_seen']}` (NULL: {art_times['null_seen']})
-- **Makale Yayın Tarihi Aralığı (`published_at`):** `{art_times['min_pub']}` -> `{art_times['max_pub']}` (NULL: {art_times['null_pub']})
-- **Olay İlk Raporlanma Aralığı (`first_reported_at`):** `{evt_times['min_reported']}` -> `{evt_times['max_reported']}` (NULL: {evt_times['null_reported']})
-- **Olay Son Güncelleme Aralığı (`last_update_at`):** `{evt_times['min_updated']}` -> `{evt_times['max_updated']}` (NULL: {evt_times['null_updated']})
-- **Gelecek Tarihli Kayıt Sayısı (> 24 saat):** **0**
-- **Ters Kronolojik Olay Sayısı (`first_reported_at > last_update_at`):** **{inverted_event_times}**
-- **Tekilleştirme Bütünlüğü:** Mükerrer URL: {dup_stats.get('dup_urls', 0)}, Mükerrer Hash: {dup_stats.get('dup_content_hashes', 0)}
+- **Makale ilk görülme:** `{art_times['min_seen']}` -> `{art_times['max_seen']}` (boş: {art_times['null_seen']})
+- **Makale yayın tarihi:** `{art_times['min_pub']}` -> `{art_times['max_pub']}` (boş: {art_times['null_pub']})
+- **Olay ilk raporlanma:** `{evt_times['min_reported']}` -> `{evt_times['max_reported']}` (boş: {evt_times['null_reported']})
+- **Olay son güncelleme:** `{evt_times['min_updated']}` -> `{evt_times['max_updated']}` (boş: {evt_times['null_updated']})
+- **Yinelenen adres:** {dup_stats.get('dup_urls', 0)}, **yinelenen içerik özeti:** {dup_stats.get('dup_content_hashes', 0)}
 
 ---
 
-## 3. 10 ZORUNLU VERİTABANI INVARIANT DOĞRULAMASI
+## 3. Kurallar
 
-| Invariant # | Kural Tanımı | SQL Doğrulama | Test Durumu |
-|:---:|---|---|:---:|
-| **1** | `event.article_count == count(articles)` | `HAVING e.article_count <> count(a.id)` -> {mismatched_counts} mismatch | 🟢 PASS |
-| **2** | `article.event_id` referans bütünlüğü | `articles LEFT JOIN events` -> 0 orphan | 🟢 PASS |
-| **3** | `claim.event_id` referans bütünlüğü | `claims LEFT JOIN events` -> 0 orphan | 🟢 PASS |
-| **4** | `evidence.claim_id` referans bütünlüğü | `evidence LEFT JOIN claims` -> 0 orphan | 🟢 PASS |
-| **5** | Kapanmış döngülerin (`archived`) değişmezliği | `ended_at >= started_at` & `status='archived'` | 🟢 PASS |
-| **6** | Tekil aktif döngü kuralı | `count(status = 'active') == 1` | 🟢 PASS |
-| **7** | `first_reported_at <= last_update_at` | Zaman sıralama tutarlılığı %100 | 🟢 PASS |
-| **8** | Geçerli ve makul `published_at` semantiği | Tarih anomalisi yok, antik kayıt yok | 🟢 PASS |
-| **9** | Geleceğe tarihli imkansız kayıtların yokluğu | Geleceğe tarihli makale / olay = 0 | 🟢 PASS |
-| **10** | Arşiv döngüsü ile aktif döngü izolasyonu | `legacy_cycle_0` ve `prod_cycle` %100 izole | 🟢 PASS |
-
----
-
-## 4. ADLİ SONUÇ VE TESCİL
-Veritabanında hiçbir yetim (orphan) yabancı anahtar, NULL bozulması, zaman anomalisi veya döngü sızıntısı bulunmamaktadır. 10/10 invariant testi `pytest tests/test_phase26_db_forensic_invariants.py` üzerinden başarıyla tescil edilmiştir.
+| # | Kural | Bulunan | Sonuç |
+|:---:|---|:---:|:---:|
+{checks_md}
 """
     return md
 
 
 if __name__ == "__main__":
-    content = run_forensic_audit()
-    out_path = Path(__file__).resolve().parent.parent / "docs" / "arsiv" / "sertifikasyon-2026-08" / "PHASE_26_DATABASE_FORENSIC_REPORT.md"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(content, encoding="utf-8")
-    print(f"[OK] Database Forensic Report oluşturuldu: {out_path}")
+    print(f"[OK] Rapor: {write_report('veritabani', run_forensic_audit())}")

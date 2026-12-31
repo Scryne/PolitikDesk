@@ -260,8 +260,9 @@ def cmd_metrics(day: str | None, backfill: int) -> int:
     from datetime import date, timedelta
 
     from politikdesk import metrics
+    from politikdesk.turkce import today
 
-    target = date.fromisoformat(day) if day else date.today()
+    target = date.fromisoformat(day) if day else today()
     for offset in range(max(backfill, 1)):
         result = metrics.daily_rollup(target - timedelta(days=offset))
         if offset == 0:

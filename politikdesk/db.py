@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from functools import lru_cache
 
 import psycopg
@@ -42,6 +43,16 @@ def get_pool() -> ConnectionPool[DictConnection]:
         max_idle=600,
         timeout=10,
     )
+
+
+def _close_pool_at_exit() -> None:
+    """Kısa ömürlü komutlar çıkışta havuz iş parçacığını 5 sn beklemesin."""
+    if get_pool.cache_info().currsize > 0:
+        with suppress(Exception):
+            get_pool().close(timeout=1)
+
+
+atexit.register(_close_pool_at_exit)
 
 
 def reset_db_pool() -> None:
