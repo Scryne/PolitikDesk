@@ -5,14 +5,20 @@ Kullanıcı arayüzüne tarayıcıdan güvenli giriş yapılabilmesi için oturu
 
 from __future__ import annotations
 
-import secrets
-from urllib.parse import unquote
+from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from politikdesk import __version__
 from politikdesk.config import get_settings
+from politikdesk.web.security import (
+    DEFAULT_NEXT,
+    SESSION_COOKIE,
+    safe_next_path,
+    set_session_cookie,
+    tokens_match,
+)
 from politikdesk.web.ui import esc, icon
 from politikdesk.web.ui.css import stylesheet
 from politikdesk.web.ui.nonce import nonce_attr
@@ -40,7 +46,7 @@ def _render_login_page(
         </div>
         """
 
-    clean_next = esc(next_url) if next_url and next_url.startswith("/") else "/feed"
+    clean_next = esc(safe_next_path(next_url))
 
     return f"""<!doctype html>
 <html lang="tr">
@@ -201,68 +207,46 @@ def _render_login_page(
 
 
 @router.get("/login", response_model=None)
-def login_get(request: Request, next: str = "/feed", token: str | None = None) -> Response:
-    target_next = unquote(next) if next and next.startswith("/") else "/feed"
-    settings = get_settings()
-    configured_token = settings.api_token
+def login_get(request: Request, next: str = DEFAULT_NEXT, token: str | None = None) -> Response:
+    target_next = safe_next_path(next)
+    configured_token = get_settings().api_token
 
     # Token ayarlı değilse direkt hedefe git
     if not configured_token:
         return RedirectResponse(url=target_next, status_code=303)
 
     # URL parametresi veya çerezde geçerli token varsa direkt yönlendir
-    provided = token or request.cookies.get("pd_token") or request.cookies.get("token")
-    if provided and secrets.compare_digest(provided.strip(), configured_token):
-        response = RedirectResponse(url=target_next, status_code=303)
-        response.set_cookie(
-            key="pd_token",
-            value=configured_token,
-            httponly=True,
-            samesite="lax",
-            secure=request.url.scheme == "https",
-            max_age=30 * 86400,
-            path="/",
-        )
-        return response
+    provided = token or request.cookies.get(SESSION_COOKIE) or request.cookies.get("token")
+    if provided and tokens_match(provided.strip(), configured_token):
+        return _signed_in(request, target_next, configured_token)
 
-    html = _render_login_page(next_url=target_next)
-    return HTMLResponse(content=html)
+    return HTMLResponse(content=_render_login_page(next_url=target_next))
 
 
 @router.post("/login", response_model=None)
 async def login_post(request: Request) -> Response:
     body_bytes = await request.body()
-    from urllib.parse import parse_qs
-
     form_data = parse_qs(body_bytes.decode("utf-8", errors="replace"))
     token = form_data.get("token", [""])[0].strip()
-    raw_next = form_data.get("next", ["/feed"])[0].strip()
-    target_next = unquote(raw_next) if raw_next and raw_next.startswith("/") else "/feed"
-
-    settings = get_settings()
-    configured_token = settings.api_token
+    target_next = safe_next_path(form_data.get("next", [DEFAULT_NEXT])[0].strip())
+    configured_token = get_settings().api_token
 
     if not configured_token:
         return RedirectResponse(url=target_next, status_code=303)
-
-    if token and secrets.compare_digest(token, configured_token):
-        response = RedirectResponse(url=target_next, status_code=303)
-        response.set_cookie(
-            key="pd_token",
-            value=configured_token,
-            httponly=True,
-            samesite="lax",
-            secure=request.url.scheme == "https",
-            max_age=30 * 86400,
-            path="/",
-        )
-        return response
+    if token and tokens_match(token, configured_token):
+        return _signed_in(request, target_next, configured_token)
 
     html = _render_login_page(
         error="Girilen güvenlik belirteci geçersiz. Lütfen doğru PD_API_TOKEN değerini girin.",
         next_url=target_next,
     )
     return HTMLResponse(content=html, status_code=401)
+
+
+def _signed_in(request: Request, target: str, token: str) -> Response:
+    response = RedirectResponse(url=target, status_code=303)
+    set_session_cookie(response, token, secure=request.url.scheme == "https")
+    return response
 
 
 @router.get("/logout", response_model=None)

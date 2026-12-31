@@ -117,12 +117,9 @@ _ACCOUNTABILITY_JS = """
 @router.get("/accountability", response_class=HTMLResponse)
 @router.get("/hesap-sor", response_class=HTMLResponse)
 def accountability_page() -> HTMLResponse:
-    try:
-        user_id = current_user_id()
-        touch_last_seen(user_id)
-        digest = mem_service.get_accountability_digest()
-    except Exception:  # noqa: BLE001
-        digest = []
+    user_id = current_user_id()
+    touch_last_seen(user_id)
+    digest = mem_service.get_accountability_digest()
 
 
     # Epistemik durum İLİŞKİNİN durumudur (`event_relations.status`); ilişkisi

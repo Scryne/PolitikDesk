@@ -109,12 +109,9 @@ def _presence_line(actor: dict[str, object]) -> str:
 @router.get("/hafiza", response_class=HTMLResponse)
 def memory_directory_page() -> HTMLResponse:
     """Siyasi Hafıza Dizin ve Aktör Listesi ana sayfası."""
-    try:
-        user_id = current_user_id()
-        touch_last_seen(user_id)
-        actors = mem_service.list_tracked_actors()
-    except Exception:  # noqa: BLE001
-        actors = []
+    user_id = current_user_id()
+    touch_last_seen(user_id)
+    actors = mem_service.list_tracked_actors()
 
 
     total_actors = len(actors)

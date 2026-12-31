@@ -6,13 +6,13 @@ servislerin ayağa kalktığı G0 koşulunu doğrulanabilir kılmak için.
 
 from __future__ import annotations
 
-import secrets
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urlsplit
 
+import psycopg
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -40,6 +40,12 @@ from politikdesk.web.memory_view import router as memory_router
 from politikdesk.web.metrics_dashboard import router as metrics_router
 from politikdesk.web.onboarding import router as onboarding_router
 from politikdesk.web.promises_view import router as promises_router
+from politikdesk.web.security import (
+    SESSION_COOKIE,
+    set_session_cookie,
+    strip_token,
+    tokens_match,
+)
 from politikdesk.web.ui.nonce import new_nonce, reset_nonce, set_nonce
 from politikdesk.web.war_room import router as war_room_router
 
@@ -172,59 +178,58 @@ def readiness_probe() -> JSONResponse:
 # ortamında kimlik doğrulama gereksizdir ve eklenmesi mevcut akışları
 # bozardı. Üretimde `.env`'ye `PD_API_TOKEN=<uzun-rastgele-dize>` yazmak
 # yeterlidir.
-_AUTH_EXEMPT = (
-    "/health/",
-    "/livez",
-    "/readyz",
-    "/version",
-    "/metrics",
-    "/static/",
-    "/favicon.ico",
-    "/robots.txt",
-    "/login",
-    "/logout",
+# Tam yol eşleşmesi: `startswith("/login")` ileride eklenecek `/login-gecmisi`
+# gibi bir yolu da sessizce herkese açardı. `/metrics` muaf DEĞİL: kuyruk
+# derinliği ve LLM harcaması taşır; Prometheus `authorization` ayarıyla
+# belirteci gönderir (README, "Kimlik doğrulama").
+_AUTH_EXEMPT_PATHS = frozenset(
+    {"/livez", "/readyz", "/version", "/favicon.ico", "/robots.txt", "/login", "/logout"}
 )
+_AUTH_EXEMPT_PREFIXES = ("/health/", "/static/")
+
+
+def _auth_exempt(path: str) -> bool:
+    return path in _AUTH_EXEMPT_PATHS or path.startswith(_AUTH_EXEMPT_PREFIXES)
+
+
+def _login_redirect(request: Request) -> RedirectResponse:
+    target = strip_token(request.url.path, request.url.query)
+    return RedirectResponse(url=f"/login?next={quote(target)}", status_code=303)
 
 
 class _TokenAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):  # noqa: ANN201
         token = get_settings().api_token
-        if not token:
-            return await call_next(request)
-
-        path = request.url.path
-        if any(path.startswith(prefix) for prefix in _AUTH_EXEMPT):
+        if not token or _auth_exempt(request.url.path):
             return await call_next(request)
 
         # İki yol desteklenir: `Authorization: Bearer <token>` ve
         # `X-API-Token: <token>`. İkincisi programatik istemciler için
         # daha basittir (curl -H "X-API-Token: ...").
-        provided = None
+        path = request.url.path
         auth_header = request.headers.get("authorization", "").strip()
+        provided = ""
         if auth_header.lower().startswith("bearer "):
-            provided = auth_header[7:].strip() or None
-        if not provided:
-            provided = request.headers.get("x-api-token", "").strip() or None
-        if not provided:
-            provided = (
-                request.cookies.get("pd_token")
-                or request.cookies.get("token")
-                or request.query_params.get("token")
-                or None
-            )
+            provided = auth_header[7:].strip()
+        provided = provided or request.headers.get("x-api-token", "").strip()
+
+        query_token = request.query_params.get("token", "")
+        from_query = not provided and bool(query_token) and tokens_match(query_token, token)
+        if from_query:
+            provided = query_token
+        provided = (
+            provided
+            or request.cookies.get(SESSION_COOKIE)
+            or request.cookies.get("token")
+            or query_token
+        )
 
         is_browser = "text/html" in request.headers.get("accept", "")
-        is_api = path.startswith("/api/") or path.startswith("/ingest/")
+        wants_login = is_browser and not path.startswith(("/api/", "/ingest/"))
 
-        if provided is None:
-            if is_browser and not is_api:
-                full_path = request.url.path
-                if request.url.query:
-                    full_path += f"?{request.url.query}"
-                return RedirectResponse(
-                    url=f"/login?next={quote(full_path)}",
-                    status_code=303,
-                )
+        if not provided:
+            if wants_login:
+                return _login_redirect(request)
             return JSONResponse(
                 status_code=401,
                 content={
@@ -233,31 +238,44 @@ class _TokenAuthMiddleware(BaseHTTPMiddleware):
                     "X-API-Token başlığı ekleyin."
                 },
             )
-        if not secrets.compare_digest(provided, token):
-            if is_browser and not is_api:
-                full_path = request.url.path
-                if request.url.query:
-                    full_path += f"?{request.url.query}"
-                return RedirectResponse(
-                    url=f"/login?next={quote(full_path)}",
-                    status_code=303,
-                )
+        if not tokens_match(provided, token):
+            if wants_login:
+                return _login_redirect(request)
             return JSONResponse(
                 status_code=403,
                 content={"detail": "Geçersiz belirteç."},
             )
-        response = await call_next(request)
-        if request.query_params.get("token") and provided == token:
-            response.set_cookie(
-                key="pd_token",
-                value=token,
-                httponly=True,
-                samesite="lax",
-                secure=request.url.scheme == "https",
-                max_age=30 * 86400,
-                path="/",
-            )
+
+        response: Response
+        if from_query and wants_login and request.method == "GET":
+            # Belirteç adres çubuğunda, geçmişte ve `Referer`'da kalmasın:
+            # çereze yazılır, tarayıcı temiz adrese gönderilir.
+            response = RedirectResponse(url=strip_token(path, request.url.query), status_code=303)
+        else:
+            response = await call_next(request)
+        if from_query:
+            set_session_cookie(response, token, secure=request.url.scheme == "https")
         return response
+
+
+def _same_origin(source: str, host_header: str) -> bool:
+    """Origin/Referer bu sunucuya mı ait?
+
+    Çözümlenemeyen ya da konaksız kaynak (`Origin: null`: kum havuzlu iframe,
+    `data:` sayfası) aynı köken SAYILMAZ. Kapı da karşılaştırılır: çerezler
+    kapı ayırmaz, yani aynı makinedeki başka bir uygulama (localhost:3000)
+    oturum çerezini taşıyan bir istek gönderebilir. Host başlığında kapı yoksa
+    (ters vekil çoğu zaman atar) yalnız ad karşılaştırılır.
+    """
+    try:
+        src, dst = urlsplit(source), urlsplit(f"//{host_header}")
+        src_port = src.port or {"http": 80, "https": 443}.get(src.scheme)
+        dst_port = dst.port
+    except ValueError:
+        return False
+    if not src.hostname or not dst.hostname or src.hostname != dst.hostname:
+        return False
+    return dst_port is None or dst_port == src_port
 
 
 class _CSRFProtectionMiddleware(BaseHTTPMiddleware):
@@ -297,10 +315,8 @@ class _CSRFProtectionMiddleware(BaseHTTPMiddleware):
         path = request.url.path
 
         if source:
-            source_netloc = urlparse(source).netloc.split(":")[0].lower()
-            forwarded_host = request.headers.get("x-forwarded-host", "")
-            host = (forwarded_host or request.headers.get("host", "")).split(":")[0].lower()
-            if source_netloc and host and source_netloc != host:
+            host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
+            if not _same_origin(source, host):
                 log.warning(
                     "csrf_origin_mismatch",
                     origin=source,
@@ -395,14 +411,18 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
             # Bağlamı her koşulda geri al: bir isteğin nonce'u, olay
             # döngüsünde sırayı devralan bir sonraki işe sızmamalı.
             reset_nonce(token)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "SAMEORIGIN"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["X-XSS-Protection"] = "1; mode=block"
-        response.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=()"
-        response.headers["Content-Security-Policy"] = _CSP_TEMPLATE.format(nonce=nonce)
-        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
-        return response
+        return _with_security_headers(response, nonce)
+
+
+def _with_security_headers(response: Response, nonce: str) -> Response:
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    response.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=()"
+    response.headers["Content-Security-Policy"] = _CSP_TEMPLATE.format(nonce=nonce)
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    return response
 
 
 app.add_middleware(_TokenAuthMiddleware)
@@ -430,6 +450,11 @@ _ERROR_COPY: dict[int, tuple[str, str]] = {
         "Bir şeyler ters gitti",
         "Sunucu bu isteği tamamlayamadı. Birkaç saniye sonra tekrar dene; "
         "sürerse boru hattı panosunda bir arıza görünüyor olabilir.",
+    ),
+    503: (
+        "Veritabanına ulaşılamıyor",
+        "Kayıtlar silinmedi, şu an okunamıyor. Birkaç saniye sonra sayfayı yenile; "
+        "sürerse PostgreSQL servisinin çalıştığını denetle.",
     ),
 }
 
@@ -489,26 +514,63 @@ async def http_exception_handler(  # noqa: RUF029
     return _error_page(exc.status_code, str(exc.detail))
 
 
+@app.exception_handler(psycopg.OperationalError)
+async def database_unavailable_handler(  # noqa: RUF029
+    request: Request, exc: psycopg.OperationalError
+) -> Response:
+    """Veritabanına ulaşılamıyor → 503, tek yerde.
+
+    Ekranlar eskiden bu hatayı kendi içinde yutup boş listeyle çiziliyordu:
+    "bugün gündem yok" ile "gündemi okuyamadım" aynı görünüyordu. Havuz zaman
+    aşımı (`PoolTimeout`) da bu sınıftandır.
+    """
+    log.error("database_unavailable", error_type=type(exc).__name__, path=request.url.path)
+    headers = {"Retry-After": "15"}
+    if _wants_json(request):
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Veritabanına ulaşılamıyor. Birkaç saniye sonra tekrar dene."},
+            headers=headers,
+        )
+    response = _error_page(503, "")
+    response.headers.update(headers)
+    return response
+
+
+@app.exception_handler(psycopg.errors.NumericValueOutOfRange)
+async def id_out_of_range_handler(  # noqa: RUF029
+    request: Request, exc: psycopg.errors.NumericValueOutOfRange
+) -> Response:
+    """Sütun türüne sığmayan kimlik (`/event/99999999999999999999`) olmayan kayıttır."""
+    log.info("id_out_of_range", path=request.url.path, error_type=type(exc).__name__)
+    if _wants_json(request):
+        return JSONResponse(status_code=404, content={"detail": "Kayıt bulunamadı."})
+    return _error_page(404, "")
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(  # noqa: RUF029
     request: Request, exc: Exception
 ) -> Response:
     log.error("unhandled_server_error", exc=str(exc), path=request.url.path, exc_info=True)
-    settings = get_settings()
-    err_detail = (
-        str(exc)
-        if not settings.is_production
-        else "Sunucu tarafında beklenmeyen bir hata oluştu."
-    )
-    if _wants_json(request):
-        content: dict[str, Any] = {"detail": "Sunucu hatası oluştu."}
-        if not settings.is_production:
-            content["error"] = str(exc)
-        return JSONResponse(
-            status_code=500,
-            content=content,
-        )
-    return _error_page(500, err_detail)
+    is_production = get_settings().is_production
+    # Bu işleyici ara katman yığınının DIŞINDA koşar (Starlette
+    # `ServerErrorMiddleware`): nonce ve güvenlik başlıkları burada ayrıca verilir.
+    nonce = new_nonce()
+    nonce_token = set_nonce(nonce)
+    try:
+        response: Response
+        if _wants_json(request):
+            content: dict[str, Any] = {"detail": "Sunucu hatası oluştu."}
+            if not is_production:
+                content["error"] = str(exc)
+            response = JSONResponse(status_code=500, content=content)
+        else:
+            detail = "Sunucu tarafında beklenmeyen bir hata oluştu." if is_production else str(exc)
+            response = _error_page(500, detail)
+    finally:
+        reset_nonce(nonce_token)
+    return _with_security_headers(response, nonce)
 
 
 @app.get("/version", tags=["health"])

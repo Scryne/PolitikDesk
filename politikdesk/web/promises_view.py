@@ -109,12 +109,9 @@ def _empty_row(colspan: int) -> str:
 @router.get("/vaatler", response_class=HTMLResponse)
 def promises_page() -> HTMLResponse:
     """Vaat Takibi ana ekranı."""
-    try:
-        user_id = current_user_id()
-        touch_last_seen(user_id)
-        promises = mem_service.get_promise_tracker()
-    except Exception:  # noqa: BLE001
-        promises = []
+    user_id = current_user_id()
+    touch_last_seen(user_id)
+    promises = mem_service.get_promise_tracker()
 
 
     total_count = len(promises)

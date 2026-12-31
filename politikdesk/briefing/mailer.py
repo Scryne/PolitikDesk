@@ -9,7 +9,9 @@ alanına yazılır ki pano "gönderilmedi" ile "gönderilemedi"yi ayırsın.
 
 from __future__ import annotations
 
+import html
 import smtplib
+import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
 from typing import Any
@@ -54,9 +56,18 @@ def _send_smtp(message: EmailMessage, settings: Settings) -> None:
         log.info("mock_smtp_delivered", to=message["To"], subject=message["Subject"])
         return
 
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=30) as smtp:
-        if settings.smtp_starttls:
-            smtp.starttls()
+    # Bağlamsız `starttls()` sertifikayı DOĞRULAMAZ: araya giren biri parolayı okurdu.
+    context = ssl.create_default_context()
+    smtp: smtplib.SMTP
+    if settings.smtp_ssl or settings.smtp_port == 465:
+        smtp = smtplib.SMTP_SSL(
+            settings.smtp_host, settings.smtp_port, timeout=30, context=context
+        )
+    else:
+        smtp = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=30)
+    with smtp:
+        if settings.smtp_starttls and not isinstance(smtp, smtplib.SMTP_SSL):
+            smtp.starttls(context=context)
         if settings.smtp_user:
             smtp.login(settings.smtp_user, settings.smtp_password)
         smtp.send_message(message)
@@ -83,7 +94,7 @@ def send_notification(
     message = build_message(
         subject=subject,
         to=settings.user_email,
-        html_body=html_body or f"<pre>{text_body}</pre>",
+        html_body=html_body or f"<pre>{html.escape(text_body)}</pre>",
         text_body=text_body,
         sender=settings.smtp_from or settings.smtp_user,
     )

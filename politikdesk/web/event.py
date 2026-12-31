@@ -691,11 +691,8 @@ window.pdAction('copy-dossier', pdCopyEventDossier);
 @router.get("/event/{event_id}", response_class=HTMLResponse)
 @router.get("/events/{event_id}", response_class=HTMLResponse, include_in_schema=False)
 def event_page(event_id: int) -> str:
-    try:
-        user_id = current_user_id()
-        data = repository.event_page(event_id, user_id)
-    except Exception:  # noqa: BLE001
-        data = None
+    user_id = current_user_id()
+    data = repository.event_page(event_id, user_id)
 
     if data is None:
         raise HTTPException(status_code=404, detail=f"Olay yok: {event_id}")

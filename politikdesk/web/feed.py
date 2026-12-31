@@ -574,26 +574,20 @@ def feed_page(
     selected_reg = region if region in dict(REGIONS) else "all"
     selected_range = range if range in dict(TIME_RANGES) else "all"
 
-    try:
-        user_id = current_user_id()
-        previous_visit = touch_last_seen(user_id)
-        summary = repository.since_last_visit(user_id, previous_visit)
-        rows = repository.feed(
-            user_id,
-            limit=limit,
-            sort=selected_sort,
-            category=selected_cat,
-            region=selected_reg,
-            time_range=selected_range,
-            source_id=source,
-            query=q,
-        )
-        sources_list = list_sources(only_active=True)
-    except Exception as exc:  # noqa: BLE001
-        log.warning("feed_db_unavailable", error=str(exc))
-        summary = {}
-        rows = []
-        sources_list = []
+    user_id = current_user_id()
+    previous_visit = touch_last_seen(user_id)
+    summary = repository.since_last_visit(user_id, previous_visit)
+    rows = repository.feed(
+        user_id,
+        limit=limit,
+        sort=selected_sort,
+        category=selected_cat,
+        region=selected_reg,
+        time_range=selected_range,
+        source_id=source,
+        query=q,
+    )
+    sources_list = list_sources(only_active=True)
 
     counts = {key: sum(1 for row in rows if _matches(row, key)) for key, _ in FILTERS}
     tabs = segment(
@@ -1170,18 +1164,14 @@ def feed_cards(
 ) -> str:
     """Sessiz yenilemenin çektiği parça."""
     selected = f if f in dict(FILTERS) else "all"
-    try:
-        rows = repository.feed(
-            current_user_id(),
-            limit=limit,
-            sort=sort,
-            category=category,
-            region=region,
-            time_range=range,
-            source_id=source,
-            query=q,
-        )
-    except Exception as exc:  # noqa: BLE001
-        log.warning("feed_cards_db_unavailable", error=str(exc))
-        rows = []
+    rows = repository.feed(
+        current_user_id(),
+        limit=limit,
+        sort=sort,
+        category=category,
+        region=region,
+        time_range=range,
+        source_id=source,
+        query=q,
+    )
     return _cards_html(rows, selected)

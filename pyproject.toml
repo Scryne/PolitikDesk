@@ -26,6 +26,8 @@ dependencies = [
     "structlog>=24.4",
     "sentry-sdk[fastapi]>=2.18",
     "httpx>=0.27",
+    # Bağlantı anı SSRF denetimi (`ingestion/http.py`) doğrudan kullanır.
+    "httpcore>=1.0",
     "tenacity>=9.0",
     "PyYAML>=6.0",
 ]

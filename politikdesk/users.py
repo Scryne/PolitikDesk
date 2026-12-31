@@ -26,27 +26,26 @@ def current_user_id() -> int:
     WAL oluşmaz). Kullanıcı henüz yoksa `ON CONFLICT` ile güvenle oluşturulur.
     """
     settings = get_settings()
-    try:
-        with connection() as conn, conn.cursor() as cur:
-            cur.execute("SELECT id FROM users WHERE email = %s", (settings.user_email,))
-            row = cur.fetchone()
-            if row is not None:
-                return int(row["id"])
+    # Hata yutulmaz: eskiden veritabanı okunamayınca `1` dönüyordu ve sonraki
+    # yazmalar başka birinin (ilk kullanıcının) hesabına düşebiliyordu.
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute("SELECT id FROM users WHERE email = %s", (settings.user_email,))
+        row = cur.fetchone()
+        if row is not None:
+            return int(row["id"])
 
-            cur.execute(
-                """
-                INSERT INTO users (email, display_name)
-                VALUES (%s, %s)
-                ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-                RETURNING id
-                """,
-                (settings.user_email, settings.user_display_name),
-            )
-            user_id = int(fetch_one(cur)["id"])
-            conn.commit()
-        return user_id
-    except Exception:  # noqa: BLE001
-        return 1
+        cur.execute(
+            """
+            INSERT INTO users (email, display_name)
+            VALUES (%s, %s)
+            ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
+            RETURNING id
+            """,
+            (settings.user_email, settings.user_display_name),
+        )
+        user_id = int(fetch_one(cur)["id"])
+        conn.commit()
+    return user_id
 
 
 def touch_last_seen(user_id: int) -> str | None:

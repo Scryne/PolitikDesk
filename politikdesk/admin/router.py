@@ -403,23 +403,9 @@ def dashboard() -> str:
         format as fmt,
     )
 
-    try:
-        health = repository.health_report()
-        counts = stats()
-        stages = ph.stage_report()
-    except Exception as exc:  # noqa: BLE001
-        log.warning("admin_dashboard_db_unavailable", error=str(exc))
-        from politikdesk.web.ui import error_state, page
-
-        return page(
-            "Boru hattı",
-            error_state(
-                "Veritabanı bağlantısı yok",
-                "Denetim panosu çalışan bir PostgreSQL veritabanı gerektirir (`pd start`).",
-            ),
-            active="/admin/",
-            crumbs=(("Denetim", None), ("Boru hattı", None)),
-        )
+    health = repository.health_report()
+    counts = stats()
+    stages = ph.stage_report()
 
     coverage = counts["coverage"]
     embedded_pct = coverage["embedded"] / coverage["total"] * 100 if coverage["total"] else 0

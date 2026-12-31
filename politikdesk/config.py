@@ -79,14 +79,19 @@ def resolve_env_file_path(custom: str | Path | None = None) -> Path | None:
     """
     if custom is not None:
         p = Path(custom)
-        if p.is_file():
-            return p
+        return p if p.is_file() else None
 
     env_var = os.environ.get("PD_ENV_FILE")
     if env_var:
         p = Path(env_var)
-        if p.is_file():
-            return p
+        if not p.is_file():
+            # Sessizce başka bir `.env`e düşmek, "deneme ayarlarıyla açtım"
+            # sanılan bir süreci gerçek anahtarlarla çalıştırır.
+            raise FileNotFoundError(
+                f"PD_ENV_FILE var olmayan bir dosyayı gösteriyor: {p}. "
+                "Yolu düzeltin ya da değişkeni kaldırın."
+            )
+        return p
 
     local_appdata = os.environ.get("LOCALAPPDATA")
     if local_appdata:
@@ -243,6 +248,8 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = ""
     smtp_starttls: bool = True
+    # Örtük TLS (SMTPS). 465 numaralı kapıda kendiliğinden açılır.
+    smtp_ssl: bool = False
     # E-postadaki olay/izleme linklerinin mutlak adresi.
     public_base_url: str = "http://localhost:8000"
 

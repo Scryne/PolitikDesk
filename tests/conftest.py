@@ -39,6 +39,19 @@ from politikdesk.config import load_env_file  # noqa: E402
 
 load_env_file()
 
+# Dış kanallar testte KAPALIDIR. `.env` gerçek Telegram ve SMTP bilgisi
+# taşıyabilir; taklidi unutulmuş tek bir test gerçek mesaj gönderirdi. Bayraklar
+# da varsayılana döner: kabukta `PD_AUTO_DRAFT_ENABLED=false` açık kalan
+# geliştiricide varsayılanı sınayan testler düşüyordu.
+for _dis_kanal in ("PD_TELEGRAM_BOT_TOKEN", "PD_TELEGRAM_CHAT_ID", "PD_SMTP_HOST"):
+    os.environ[_dis_kanal] = ""
+for _bayrak in (
+    "PD_TWITTER_INGESTION_ENABLED",
+    "PD_AUTO_DRAFT_ENABLED",
+    "PD_TELEGRAM_NOTIFY_DRAFTS",
+):
+    os.environ.pop(_bayrak, None)
+
 # Test veritabanı verildiyse uygulama da ONA bağlanır, ve bu hemen olur.
 #
 # Önceden `PD_DATABASE_URL` yalnız `_get_test_dsn()` çağrıldığında (bir `db_conn`
@@ -162,6 +175,16 @@ def _baseline_sources() -> None:
         import psycopg
 
         with psycopg.connect(dsn, autocommit=True) as conn, conn.cursor() as cur:
+            # Yerel kullanıcı `users.id = 1` olmalı: editoryal ve şema testleri ona
+            # yabancı anahtarla bağlanır. Geliştiricinin dolu veritabanında vardı,
+            # taze veritabanında test SIRASINA göre bazen vardı, bazen yoktu.
+            settings = Settings()
+            cur.execute(
+                "INSERT INTO users (id, email, display_name) VALUES (1, %s, %s) "
+                "ON CONFLICT DO NOTHING",
+                (settings.user_email, settings.user_display_name),
+            )
+            cur.execute("SELECT setval('users_id_seq', (SELECT max(id) FROM users))")
             cur.execute("SELECT count(*) FROM sources")
             row = cur.fetchone()
             if row is not None and int(row[0]) > 0:

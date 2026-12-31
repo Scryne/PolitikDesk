@@ -6,6 +6,7 @@ DoD: bir hata Sentry'de görünüyor; log JSON formatında.
 from __future__ import annotations
 
 import logging
+import re
 import sys
 from typing import Any, cast
 
@@ -47,7 +48,38 @@ def _redact_value(val: Any) -> Any:
     if isinstance(val, (list, tuple)):
         redacted_list = [_redact_value(item) for item in val]
         return type(val)(redacted_list) if isinstance(val, tuple) else redacted_list
+    if isinstance(val, str):
+        return mask_url_secrets(val)
     return val
+
+
+# Telegram belirteci URL'nin YOLUNDA taşınır (`/bot<id>:<sır>/sendMessage`);
+# anahtar adına bakan sansür onu göremez. httpx istisnaları da adresi içerir.
+_URL_SECRETS = (
+    (re.compile(r"(/bot)\d+:[A-Za-z0-9_-]+"), r"\1[REDACTED]"),
+    (
+        re.compile(r"([?&](?:token|access_token|api_key|apikey|key)=)[^&\s\"']+", re.I),
+        r"\1[REDACTED]",
+    ),
+)
+
+
+def mask_url_secrets(text: str) -> str:
+    """Metindeki adreslerde geçen belirteçleri maskeler."""
+    for pattern, replacement in _URL_SECRETS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+class _UrlSecretFilter(logging.Filter):
+    """Standart `logging` kullanan kütüphanelerin (httpx, uvicorn) satırlarını maskeler."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        masked = mask_url_secrets(message)
+        if masked != message:
+            record.msg, record.args = masked, None
+        return True
 
 
 def redact_sensitive_keys(_: Any, __: str, event_dict: dict[str, Any]) -> dict[str, Any]:
@@ -55,6 +87,13 @@ def redact_sensitive_keys(_: Any, __: str, event_dict: dict[str, Any]) -> dict[s
     hassas anahtarları sansürler.
     """
     return cast(dict[str, Any], _redact_value(event_dict))
+
+
+def _mask_exception_text(_: Any, __: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+    """`format_exc_info` izi sansürden SONRA üretir; adres maskesi ona da uygulanır."""
+    if isinstance(event_dict.get("exception"), str):
+        event_dict["exception"] = mask_url_secrets(event_dict["exception"])
+    return event_dict
 
 
 def configure_logging(settings: Settings | None = None) -> None:
@@ -72,6 +111,12 @@ def configure_logging(settings: Settings | None = None) -> None:
         force=True,
     )
 
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(_UrlSecretFilter())
+    # httpx her isteği INFO'da tam adresiyle yazar; bizim `http_ok` satırımız yeterli.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
     shared_processors: list[Any] = [
         structlog.contextvars.merge_contextvars,
         redact_sensitive_keys,
@@ -80,6 +125,7 @@ def configure_logging(settings: Settings | None = None) -> None:
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         structlog.processors.StackInfoRenderer(),
         structlog.processors.format_exc_info,
+        _mask_exception_text,
     ]
 
     renderer: Any = (

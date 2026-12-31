@@ -96,12 +96,9 @@ def _angle_label(angle: str) -> str:
 @router.get("/arsiv", response_class=HTMLResponse)
 def archive_page() -> HTMLResponse:
     """Yayın Arşivi ana ekranı."""
-    try:
-        user_id = current_user_id()
-        touch_last_seen(user_id)
-        records = list_archived_publications(limit=100)
-    except Exception:  # noqa: BLE001
-        records = []
+    user_id = current_user_id()
+    touch_last_seen(user_id)
+    records = list_archived_publications(limit=100)
 
 
     total_records = len(records)

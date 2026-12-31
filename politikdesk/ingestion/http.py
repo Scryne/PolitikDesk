@@ -18,17 +18,19 @@ import ssl
 import threading
 import time
 from collections import defaultdict, deque
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
-from urllib.robotparser import RobotFileParser
 
 import certifi
+import httpcore
 import httpx
 
 from politikdesk.ingestion.circuit import CircuitOpenError, get_circuit
+from politikdesk.ingestion.robots import RobotsRules
 from politikdesk.observability import get_logger
 
 log = get_logger(__name__)
@@ -258,14 +260,23 @@ def ca_bundle_path() -> str:
 
     cache_dir.mkdir(parents=True, exist_ok=True)
     bundle = cache_dir / "ca-bundle.pem"
-    temp_bundle = cache_dir / "ca-bundle.pem.tmp"
+    # Süreç başına ayrı geçici ad: iki işçi aynı anda açılırsa biri ötekinin
+    # yarım dosyasını yerine koyuyordu.
+    temp_bundle = cache_dir / f"ca-bundle.{os.getpid()}.{threading.get_ident()}.tmp"
     parts = [Path(certifi.where()).read_text(encoding="ascii")]
     parts.extend(p.read_text(encoding="ascii") for p in extras)
 
     temp_bundle.write_text("\n".join(parts), encoding="ascii")
     with contextlib.suppress(OSError):
         os.chmod(temp_bundle, 0o600)
-    temp_bundle.replace(bundle)
+    try:
+        temp_bundle.replace(bundle)
+    except OSError:
+        # Windows: başka bir işçi demeti o anda okuyorsa değiştirme reddedilir;
+        # onun yazdığı kopya aynı içeriktedir.
+        temp_bundle.unlink(missing_ok=True)
+        if not bundle.is_file():
+            raise
     log.debug("ca_bundle_built", extra_certs=[p.name for p in extras], path=str(bundle))
     return str(bundle)
 
@@ -393,7 +404,15 @@ class RateLimiter:
 
 
 class RobotsCache:
-    """`robots.txt` saygısı. In-memory veya Redis koordineli."""
+    """`robots.txt` saygısı. In-memory veya Redis koordineli.
+
+    4xx "kural yayımlanmamış" demektir ve tam süre saklanır. 5xx ya da ağ
+    hatası ise kural hakkında HİÇBİR şey söylemez: son bilinen kural varsa o
+    geçerli kalır, yoksa istek engellenmez ama dosya kısa süre sonra yeniden
+    sorulur. Eskiden tek bir zaman aşımı kuralı 24 saat yok sayıyordu.
+    """
+
+    RETRY_SECONDS = 600.0
 
     def __init__(
         self,
@@ -403,57 +422,95 @@ class RobotsCache:
     ) -> None:
         self._client = client
         self._ttl = ttl_seconds
-        self._cache: dict[str, tuple[float, RobotFileParser | None]] = {}
+        # köken → (geçerlilik sonu, kurallar)
+        self._cache: dict[str, tuple[float, RobotsRules | None]] = {}
         self._lock = threading.Lock()
         self._redis = redis_client
 
     def allowed(self, url: str, user_agent: str = USER_AGENT) -> bool:
         parsed = urlparse(url)
         origin = f"{parsed.scheme}://{parsed.netloc}"
-        now = time.monotonic()
 
         with self._lock:
             cached = self._cache.get(origin)
-            if cached is None or (now - cached[0] > self._ttl):
-                parser = self._load(origin)
-                self._cache[origin] = (now, parser)
+            if cached is None or time.monotonic() >= cached[0]:
+                known, rules = self._load(origin)
+                if not known and cached is not None:
+                    rules = cached[1]
+                ttl = self._ttl if known else min(self.RETRY_SECONDS, self._ttl)
+                self._cache[origin] = (time.monotonic() + ttl, rules)
             else:
-                parser = cached[1]
+                rules = cached[1]
 
-        if parser is None:
-            return True
-        return parser.can_fetch(user_agent, url)
+        return rules is None or rules.allowed(user_agent, url)
 
-    def _load(self, origin: str) -> RobotFileParser | None:
+    def _load(self, origin: str) -> tuple[bool, RobotsRules | None]:
+        """(kural durumu biliniyor mu, kurallar) döner."""
         if self._redis is not None:
             try:
                 cached_text = self._redis.get(f"pd:robots:{origin}")
                 if cached_text is not None:
                     if cached_text == "__NOT_FOUND__":
-                        return None
-                    parser = RobotFileParser()
-                    parser.parse(cached_text.splitlines())
-                    return parser
+                        return True, None
+                    return True, RobotsRules(cached_text)
             except Exception as exc:
                 log.debug("redis_robots_cache_get_failed", error=str(exc)[:100])
 
         try:
             response = self._client.get(f"{origin}/robots.txt", timeout=10.0)
-            if response.status_code != 200:
-                log.info("robots_not_published", origin=origin, status=response.status_code)
-                if self._redis is not None:
-                    with contextlib.suppress(Exception):
-                        self._redis.setex(f"pd:robots:{origin}", int(self._ttl), "__NOT_FOUND__")
-                return None
-            parser = RobotFileParser()
-            parser.parse(response.text.splitlines())
-            if self._redis is not None:
-                with contextlib.suppress(Exception):
-                    self._redis.setex(f"pd:robots:{origin}", int(self._ttl), response.text)
-            return parser
-        except Exception:  # noqa: BLE001
-            log.info("robots_fetch_failed", origin=origin)
-            return None
+        except Exception as exc:  # noqa: BLE001
+            log.info("robots_fetch_failed", origin=origin, error=type(exc).__name__)
+            return False, None
+
+        if response.status_code == 200:
+            self._remember(origin, response.text)
+            return True, RobotsRules(response.text)
+        if 400 <= response.status_code < 500 and response.status_code != 429:
+            log.info("robots_not_published", origin=origin, status=response.status_code)
+            self._remember(origin, "__NOT_FOUND__")
+            return True, None
+        log.info("robots_unreachable", origin=origin, status=response.status_code)
+        return False, None
+
+    def _remember(self, origin: str, value: str) -> None:
+        if self._redis is not None:
+            with contextlib.suppress(Exception):
+                self._redis.setex(f"pd:robots:{origin}", int(self._ttl), value)
+
+
+class _GuardedBackend(httpcore.SyncBackend):
+    """Bağlantıyı, denetlenen adresin KENDİSİNE kurar (DNS rebinding).
+
+    `validate_url` adı çözüp denetler, ama httpx bağlanırken adı yeniden çözer;
+    kısa ömürlü bir DNS kaydı iki çözüm arasında iç ağa dönebilir. Burada ad
+    bir kez çözülür, sonuçların tamamı denetlenir ve bağlantı o IP'ye açılır.
+    TLS sunucu adı istekten geldiği için sertifika doğrulaması değişmez.
+    """
+
+    def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
+    ) -> httpcore.NetworkStream:
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except socket.gaierror as exc:
+            raise httpcore.ConnectError(f"Host çözümlenemedi: {host}") from exc
+        addresses = list(dict.fromkeys(str(info[4][0]) for info in infos))
+        for address in addresses:
+            if _is_private(ipaddress.ip_address(address)):
+                raise UnsafeUrlError(f"Host özel bir adrese çözümleniyor: {host} -> {address}")
+
+        last_error: Exception | None = None
+        for address in addresses:
+            try:
+                return super().connect_tcp(address, port, timeout, local_address, socket_options)
+            except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
+                last_error = exc
+        raise last_error or httpcore.ConnectError(f"Adres yok: {host}")
 
 
 @dataclass
@@ -525,6 +582,8 @@ class HttpClient:
             event_hooks={"request": [_on_request]},
             verify=ssl_context(),
         )
+        if self.enforce_ssrf and self.resolve_dns:
+            _guard_transport(self._client)
         self._limiter = RateLimiter(self.max_per_minute, redis_client=effective_redis)
         self._robots = (
             RobotsCache(self._client, redis_client=effective_redis) if self.respect_robots else None
@@ -736,6 +795,18 @@ class HttpClient:
 
     def __exit__(self, *exc: object) -> None:
         self.close()
+
+
+def _guard_transport(client: httpx.Client) -> None:
+    """Doğrudan bağlantı katmanına `_GuardedBackend` takar.
+
+    httpx bu kancayı dışa açmıyor; iç alan adı değişirse sessizce korumasız
+    kalmak yerine istemci hiç açılmaz (`test_ssrf_rebinding...` da kırılır).
+    """
+    pool = getattr(client._transport, "_pool", None)  # noqa: SLF001
+    if not isinstance(pool, httpcore.ConnectionPool) or not hasattr(pool, "_network_backend"):
+        raise RuntimeError("httpx taşıma katmanı tanınmadı; SSRF koruması takılamadı.")
+    pool._network_backend = _GuardedBackend()  # noqa: SLF001
 
 
 class RobotsDisallowed(RuntimeError):
