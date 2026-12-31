@@ -39,7 +39,7 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from politikdesk.editorial.generator import ANGLES, TYPE_LABELS
 from politikdesk.editorial.service import can_generate
@@ -70,6 +70,7 @@ from politikdesk.web.ui import (
 )
 from politikdesk.web.ui import format as fmt
 from politikdesk.web.ui.components import relation_label
+from politikdesk.web.ui.format import shorten
 
 router = APIRouter(tags=["web"])
 
@@ -694,14 +695,28 @@ window.pdAction('copy-dossier', pdCopyEventDossier);
 )
 
 
-@router.get("/event/{event_id}", response_class=HTMLResponse)
-@router.get("/events/{event_id}", response_class=HTMLResponse, include_in_schema=False)
-def event_page(event_id: int) -> str:
+@router.get("/event/{event_id}", response_class=HTMLResponse, response_model=None)
+@router.get(
+    "/events/{event_id}",
+    response_class=HTMLResponse,
+    response_model=None,
+    include_in_schema=False,
+)
+def event_page(event_id: int) -> str | Response:
     user_id = current_user_id()
     data = repository.event_page(event_id, user_id)
 
     if data is None:
-        raise HTTPException(status_code=404, detail=f"Olay yok: {event_id}")
+        # Birleştirilen olayın adresi brifing e-postasında ve arşivde yaşamaya devam eder.
+        target, rejected = repository.hidden_event(event_id)
+        if target is not None:
+            return RedirectResponse(f"/event/{target}", status_code=307)
+        detail = (
+            f"Olay {event_id} kümeleme denetiminde reddedildi, gösterilmiyor"
+            if rejected
+            else f"Olay yok: {event_id}"
+        )
+        raise HTTPException(status_code=404, detail=detail)
 
     event = data["event"]
     review = (
@@ -763,7 +778,7 @@ def event_page(event_id: int) -> str:
         event["title"][:70],
         body,
         active="/feed",
-        crumbs=(("Gündem", "/feed"), (event["title"][:60], None)),
+        crumbs=(("Gündem", "/feed"), (shorten(event["title"], 60), None)),
         extra_js=ACTIVITY_JS + _EVENT_JS,
         # `data-event-id` gövdeye yazılır: izleme ve JS uçları onu okur.
         body_attrs=f' data-event-id="{event_id}"',

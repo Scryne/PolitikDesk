@@ -434,11 +434,16 @@ def filtered_empty_state(query_note: str, reset_href: str) -> str:
     )
 
 
-def error_state(title: str, body: str, *, retry: str = "", code: str = "") -> str:
-    """Hata (10.4): ne oldu → neden → nasıl çözülür. Teknik kod küçük ve altta."""
+def error_state(
+    title: str, body: str, *, retry: str = "", code: str = "", heading: int = 2
+) -> str:
+    """Hata (10.4): ne oldu → neden → nasıl çözülür. Teknik kod küçük ve altta.
+
+    Sayfanın tamamı hataysa `heading=1`: ekran okuyucu sayfa başlığını bulabilsin.
+    """
     code_html = f'<p class="mono subtle">{esc(code)}</p>' if code else ""
     return (
-        f'<div class="empty">{icon("warning", 32)}<h2 class="h3">{esc(title)}</h2>'
+        f'<div class="empty">{icon("warning", 32)}<h{heading} class="h3">{esc(title)}</h{heading}>'
         f"<p>{esc(body)}</p>{retry}{code_html}</div>"
     )
 

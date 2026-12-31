@@ -8,9 +8,9 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-pgvector-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org)
 [![Celery + Redis](https://img.shields.io/badge/Celery-Redis_5.2-CC0000?style=for-the-badge&logo=redis&logoColor=white)](https://docs.celeryq.dev)
-[![Tests](https://img.shields.io/badge/Tests-1087_Passing-success?style=for-the-badge&logo=pytest&logoColor=white)](https://docs.pytest.org)
+[![CI](https://github.com/Scryne/PolitikDesk/actions/workflows/ci.yml/badge.svg)](https://github.com/Scryne/PolitikDesk/actions/workflows/ci.yml)
 [![Code Style](https://img.shields.io/badge/Ruff_&_Mypy-Strict_0_Errors-blueviolet?style=for-the-badge&logo=mypy&logoColor=white)](https://mypy-lang.org)
-[![Architecture Guard](https://img.shields.io/badge/Architecture_Guard-100%25_Deterministic-brightgreen?style=for-the-badge&logo=shield&logoColor=white)](docs/guvenlik-notu.md)
+[![Architecture Guard](https://img.shields.io/badge/Evidence_Engine-LLM_Import_Forbidden-brightgreen?style=for-the-badge&logo=shield&logoColor=white)](docs/guvenlik-notu.md)
 
 <p align="center">
   <b>Makro ekonomi, yasama, siyaset ve sosyal medya gündemini 101 yapılandırılmış kaynaktan (55 resmî ve haber, 46 X) toplayan; haberleri olaya çeviren, her iddiayı deterministik kurallarla kanıta bağlayan ve kaynaklı editoryal taslak üreten kişisel istihbarat terminali.</b>
@@ -24,7 +24,7 @@
 > **"AI senin yerine konuşmaz. AI senin daha iyi konuşabilmen için gündemi senin adına takip eder."**
 >
 > PolitikDesk'in tüm mimari kararları bu sözleşmeyi korumak üzere tasarlanmıştır:
-> 1. **Kanıt motoru LLM'i import edemez.** Bir iddianın doğruluk durumuna yapay zekâ karar veremez; `evidence_status` yalnızca deterministik kuralların çıktısıdır.
+> 1. **Kanıt motoru LLM'i import edemez.** Bir iddianın kanıt durumuna yapay zekâ karar veremez; `evidence_status` yalnızca deterministik kuralların çıktısıdır.
 > 2. **Kanıtsız olayda taslak üretimi başlamaz.** (HTTP 409 sert kapı).
 > 3. **İnsan onayı olmadan otomatik yayın kod yolu yoktur.** Nihai editoryal irade daima kullanıcıdadır.
 
@@ -53,13 +53,13 @@
 
 ### 1. 🔍 Çoklu Dikey İstihbarat & Çapraz Teyit
 * **Makro Ekonomi & Para Politikası (D4):** TCMB faiz kararları ve duyuruları, TÜİK SDMX göstergeleri, Hazine ve Maliye Bakanlığı bültenleri, Resmî Gazete günlük fihristi.
-* **Yasama, Siyaset & Denetim (S3/S4):** TBMM kanun teklifleri, Sayıştay denetim bulguları, Cumhurbaşkanlığı Kararnameleri ve siyasi aktör beyanları.
-* **Sosyal Medya & X (Twitter) Radarı:** 9 tematik liste ve 37 kurum/aktör hesabı, **R7/R8 Epistemik Tavan** kuralı ve **TCK 217/A & Hakaret Önleme Çift Güvenlik Kapısı** (`SocialSecurityGate`).
+* **Yasama, Siyaset & Denetim (S3/S4):** TBMM birleşim tutanakları, Sayıştay denetim raporları, Cumhurbaşkanlığı Kararnameleri ve siyasi aktör beyanları.
+* **Sosyal Medya & X (Twitter) Radarı:** 9 tematik liste ve 37 kurum/aktör hesabı, **R7/R8 Epistemik Tavan** kuralı ve yayın metnini TCK 217/A ile hakaret riski için iki kez denetleyen güvenlik kapısı (`evaluate_social_safety_gate`). X gönderi kartları (oEmbed) çekilmez: `publish.twitter.com` robots.txt bu ucu yasaklıyor.
 
 ### 2. 🧠 Deterministik Kanıt Motoru (R0–R8 Rules)
-* İddialar **R0–R8** matematiksel kurallarıyla bağımsız teyit havuzlarında sınanır.
+* İddianın durumunu **R0–R8** kuralları belirler; girdi bağımsız kaynak sayısı, kaynak katmanı ve çelişkidir.
 * **Mülkiyet Ayrıştırması (`independence_group`):** Aynı medya grubuna ait 5 gazete tek bir bağımsız kaynak sayılır.
-* **Epistemik Tavan:** Bir iddia ne kadar viral olursa olsun, resmî veri veya doğrudan kurumsal belge olmadan `verified` statüsüne yükselemez.
+* **Epistemik Tavan:** Bir iddia ne kadar viral olursa olsun, yalnız sosyal medyaya dayanıyorsa "güçlü teyitli" (`strongly_corroborated`) olamaz.
 
 ### 3. 🎯 Medya Kör Noktası & Çerçeveleme Radarı (Blindspot Radar)
 * Bir olayın medyada nasıl konumlandığını anlık analiz eder:
@@ -69,18 +69,18 @@
   * `mainstream_only`: Bağımsız medyanın henüz teyit etmediği çerçeveleme.
 
 ### 4. 🔄 Söylem Değişikliği & Zıtlık Radarı (Stance Shift Detector)
-* Siyasi aktörlerin geçmiş vaatleri, meclis oylamaları ve bugünkü açıklamaları arasındaki 180° yön değişikliklerini, çelişkili beyanları ve revizyonları deterministik ilişki grafiğiyle otomatik tespit eder.
+* Siyasi aktörlerin geçmiş vaatleri, meclis oylamaları ve bugünkü açıklamaları arasındaki 180° yön değişikliklerini, çelişkili beyanları ve revizyonları deterministik ilişki grafiğiyle otomatik tespit eder. Tespitler, yayın kapısı ([ADR-010](docs/ADR-010-SOYLEM-DEGISIKLIGI-YAYIN-KAPISI.md)) açılana kadar ekranda gösterilmez.
 
 ### 5. ✍️ Editoryal Çalışma Masası & Grounding Check
 * **4 Editoryal Açı:** `Bilgilendir`, `Analiz Et`, `Eleştir`, `Hesap Sor`.
-* **Sert Halüsinasyon Kapısı (`grounding_check`):** Kanıtta bulunmayan hiçbir sayı, oran, para birimi veya alıntı taslağa giremez.
+* **Sert Halüsinasyon Kapısı (`grounding_check`):** Kanıtta bulunmayan sayı, tarih veya alıntı taşıyan taslak işaretlenir ve kabul/yayın adımında durdurulur.
 * **Dışa Aktarılabilir Kanıt Kartı:** Sosyal medya ve bültenler için yapılandırılmış, kaynaklı infografik veri kartı (`/api/events/{id}/evidence-card`).
 
 ---
 
 ## 🔄 Çekirdek Boru Hattı (5 Adım)
 
-Sistem her 5 dakikada bir otomatik olarak şu döngüyü işletir:
+Toplama 5 dakikada bir (X akışı 30 dakikada bir) koşar; sonraki adımlar kendi zamanlarında sıradaki işi alır:
 
 ```
 ┌──────────────┐     ┌──────────────┐     ┌──────────────┐     ┌──────────────┐     ┌──────────────┐
@@ -93,7 +93,7 @@ Sistem her 5 dakikada bir otomatik olarak şu döngüyü işletir:
 
 1. **Topla (Ingestion):** Kibar bot ilkeleri (Rate limiting, robots.txt, Exponential Backoff, CA demeti) ile 101 yapılandırılmış kaynaktan veri çeker (X akışı 30 dakikada bir). İçerik hash'i ve SimHash ile tekilleştirir.
 2. **Kümele (Clustering):** `multilingual-e5-large` embedding vektörleriyle haberleri olaylara bağlar. Aynı kurumun farklı göstergeleri ayrı olayda tutulur; sayısal çelişkiler `needs_review` bayrağı alır.
-3. **Kanıtla (Evidence):** Deterministik kurallarla iddiaları kanıt durumuna (`verified`, `partially_verified`, `disputed`, `unverified`, `prediction`) bağlar.
+3. **Kanıtla (Evidence):** Deterministik kurallarla iddiaları kanıt durumuna (`strongly_corroborated`, `partially_corroborated`, `single_source`, `contradicted`, `unverified`, `attribution_verified`) bağlar.
 4. **Bağlamlandır (Context & Memory):** Yeni olayı geçmiş Sayıştay raporları, TBMM oylamaları, vaatler ve aktör siciliyle (`fulfils`, `fails`, `contradicts`, `updates`) bağlar.
 5. **Taslak & Denetim (Editorial):** Kullanıcının editoryal profiline uygun olarak 4 farklı editoryal açıda kaynaklı taslak üretir; yayın öncesi 7 maddelik güvenlik kontrolünden geçirir.
 
@@ -147,7 +147,7 @@ Bu kurallar kod mimarisinde, Pydantic şemalarında ve veritabanı kısıtların
 | **Deterministik Kanıt** | `evidence/` paketi `llm/` paketini import edemez. | `scripts/check_architecture.py` (CI Adımı) |
 | **Epistemik Statü** | `evidence_status` asla bir LLM çıktısı olamaz. | `politikdesk/nlp/claims.py` (Forbidden Fields) |
 | **Kanıtsız Taslak Yasağı** | Kanıtlanmamış olay için editoryal taslak üretilemez. | `editorial/guards.py` (HTTP 409 Sert Kapı) |
-| **Sert Halüsinasyon Kapısı**| Taslakta kanıtta geçmeyen sayı, oran, tarih veya alıntı yer alamaz. | `editorial/grounding_check.py` |
+| **Sert Halüsinasyon Kapısı**| Kanıtta geçmeyen sayı, tarih veya alıntı taşıyan taslak kabul edilemez, yayına hazırlanamaz. | `editorial/grounding_check.py` |
 | **Otomatik Yayın Yasağı**| İnsan onayı olmadan harici sisteme otomatik yayın kod yolu yoktur. | `tests/test_web.py` |
 | **Telif & Gizlilik Koruması**| Orijinal makalenin tam metni hiçbir veritabanı alanında saklanmaz. | DB CHECK & `tests/test_schema.py` |
 | **Alıntı Uzunluk Sınırı** | Makale alıntısı azami 300 karakter, kanıt alıntısı azami 200 karakterdir. | DB CHECK: `excerpt_len`, `quote_span_len` |
@@ -159,19 +159,19 @@ Bu kurallar kod mimarisinde, Pydantic şemalarında ve veritabanı kısıtların
 
 ## 📡 Kaynak Yelpazesi ve Ekosistem
 
-PolitikDesk, yankı odalarını engellemek için kaynak dağılımını dengeli tutar (Bağımsız kaynak oranı ≥ %75):
+12 resmî kurum (T1), 6 ajans ve uluslararası yayın (T2), 37 basın kaynağı (T3) ve 46 X hesabı/listesi (T4). Katman bir siyasi konum etiketi değildir; kanıt kuralının kaynağa verdiği ağırlıktır. Tam liste: `config/sources.yml`.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │                             KAYNAK HAVUZU                                   │
 ├───────────────────────┬──────────────────────────┬──────────────────────────┤
-│    T1: RESMÎ KURUMLAR │   T2: AJANS / ANA AKIM   │   T3: BAĞIMSIZ MEDYA     │
+│    T1: RESMÎ KURUMLAR │   T2: AJANS / ULUSLARARASI│   T3: BASIN              │
 ├───────────────────────┼──────────────────────────┼──────────────────────────┤
-│ • TCMB                │ • Anadolu Ajansı         │ • BBC Türkçe             │
-│ • TÜİK (SDMX API)     │ • BloombergHT            │ • Gazete Duvar           │
-│ • Hazine & Maliye Bak.│ • NTV                    │ • Diken                  │
-│ • Resmî Gazete        │ • Habertürk              │ • T24                    │
-│ • TBMM & Sayıştay     │ • TRT Haber              │ • Sözcü / BirGün / Cumh. │
+│ • TCMB / EVDS         │ • Anadolu Ajansı         │ • TRT Haber / CNN Türk   │
+│ • TÜİK (SDMX API)     │ • BBC Türkçe             │ • Habertürk / Sabah      │
+│ • Hazine & Maliye Bak.│ • DW                     │ • BloombergHT / Dünya    │
+│ • Resmî Gazete        │ • Independent Türkçe     │ • T24 / Diken / Karar    │
+│ • TBMM & Sayıştay     │ • UN News                │ • Sözcü / BirGün / Cumh. │
 └───────────────────────┴──────────────────────────┴──────────────────────────┘
 ```
 
@@ -193,7 +193,7 @@ cd PolitikDesk
 cp .env.example .env
 ```
 
-### 2. Tek Komutla Başlatın
+### 2. Başlatın
 Windows'ta `pd`, Linux/macOS'ta `make` kullanılır:
 
 ```bat
@@ -208,9 +208,24 @@ pd open                       :: Web arayüzünü tarayıcıda açar (http://loc
 # Linux / macOS
 make setup
 make start
-make sync
-make open
+make sync                     # sonra http://localhost:8000/feed
 ```
+
+### 3. Erişim ve bildirim ayarları
+
+* **Belirteç:** `PD_API_TOKEN` doluysa ekranlar `/login` ister, API `Authorization: Bearer <belirteç>`
+  bekler. `PD_ENV=production` iken boş bırakılamaz. `/metrics` de belirteç ister; Prometheus'ta:
+
+  ```yaml
+  authorization: { type: Bearer, credentials_file: /etc/prometheus/politikdesk-token }
+  ```
+* **`PD_PUBLIC_BASE_URL`:** e-postadaki ve dışa aktarılan metinlerdeki olay bağlantıları bu adresi
+  kullanır. `localhost` ise dışa aktarılan metne bağlantı yazılmaz.
+* **E-posta:** 465 numaralı portta doğrudan TLS kullanılır (başka portta `PD_SMTP_SSL=true`); diğerlerinde STARTTLS.
+* **Model fiyatı:** `politikdesk/llm/pricing.py` tablosunda olmayan bir model çağrılmaz; bütçe tavanı
+  o harcamayı göremezdi.
+* **Eski veritabanı:** güncellemeden sonra `pd migrate`, ardından bir kez
+  `python -m scripts.backfill_claim_signatures` (önce kuru koşum, sonra `--yes`).
 
 ---
 
@@ -220,12 +235,13 @@ make open
 
 | Sayfa Adresi | Açıklama ve İşlev |
 |---|---|
-| `http://localhost:8000/feed` | **Live Feed:** Anlık salience ve önem sırasına göre olay akışı |
+| `http://localhost:8000/feed` | **Gündem Masası:** Önem sırasına göre olay akışı |
 | `http://localhost:8000/war-room` | **Kumanda Odası:** Canlı gündem radarı, kritik kırılmalar ve resmî gösterge şeridi |
 | `http://localhost:8000/accountability` | **Hesap Sor:** Vaat, icraat ve Sayıştay denetim bulgusu takip tablosu |
 | `http://localhost:8000/promises` | **Siyasi Vaatler:** Taahhütler ve gerçekleşme oranları |
 | `http://localhost:8000/memory` | **Siyasi Hafıza:** Aktör ilişkileri, geçmiş beyanlar ve zıtlıklar |
 | `http://localhost:8000/archive` | **İçerik Arşivi:** Üretilen editoryal taslaklar ve geçmiş analizler |
+| `http://localhost:8000/graph` | **İlişki Grafı:** Olaylar arası bağlar, tablo görünümüyle birlikte |
 | `http://localhost:8000/briefing/{tarih}` | **Gündem Brifingi:** Sabah (08:30) ve akşam (18:30) özetleri |
 | `http://localhost:8000/admin/` | **Sağlık Panosu:** Kaynak durumu, pipeline aşamaları ve bütçe sayacı |
 
@@ -238,25 +254,24 @@ make open
   kullanıcıdadır (Spec §15/6).
 * `GET /api/memory/actors?q=...` — Siyasi aktör arama ve sicil dökümü.
 * `GET /api/accountability/search?q=...` — Vaat, icraat ve Sayıştay kayıtlarında parametrik arama.
-* `GET /api/events/live` — Server-Sent Events (SSE) ile anlık olay bildirimleri akışı.
+* `GET /api/events/stream` — Server-Sent Events (SSE) ile öne çıkan olay bildirimleri.
 
 ---
 
 ## 🧪 Kalite Kapıları & Güvenlik
 
-PolitikDesk, sıfır hata toleranslı CI/CD kalite kapılarına sahiptir:
+Yerelde ve CI'da aynı kapılar koşar:
 
 ```bat
 pd ci                         :: Tüm denetimleri tek seferde koşturur
 ```
 
-`pd ci` şu adımları eksiksiz doğrular:
+`pd ci` şunları doğrular:
 1. **Linter & Formatter:** `ruff check .` (0 hata)
-2. **Statik Tip Güvenliği:** `mypy` (215 dosya, 0 hata; CI Linux'ta koşar)
-3. **Bağımsızlık Güvenlik Taraması:** `pip-audit` (0 bilinen zafiyet)
+2. **Statik Tip Güvenliği:** `mypy` (CI Linux'ta koşar)
+3. **Bağımlılık Güvenlik Taraması:** `pip-audit` (0 bilinen zafiyet)
 4. **Mimari İzolasyon:** `check_architecture.py` (`evidence/` ➔ `llm/` ihlal denetimi)
-5. **Veritabanı Dayanıklılığı:** Çift yönlü migration & idempotency testi
-6. **Otomasyon Testleri:** **2701 pytest** testi, gerçek Postgres + Redis ile, ağa çıkmadan ~50 sn.
+5. **Testler:** `pytest`, gerçek Postgres + Redis ile, ağa çıkmadan (güncel sayı `DURUM.md`'de).
    Dolu veritabanı isteyen 16 kabul testi (`live_data`) ayrı koşulur: `pd test-live`.
 
 ---
@@ -274,8 +289,8 @@ pd ci                         :: Tüm denetimleri tek seferde koşturur
 
 ## 🤖 Yapay Zekâ ile Nasıl Geliştirildi
 
-PolitikDesk tek geliştirici tarafından Claude Code ile eşli çalışılarak geliştirildi (144 commit'in
-66'sı ortak yazarlı). Ürünün kendisi "AI senin yerine konuşmaz" sözleşmesi üzerine kurulu; aynı
+PolitikDesk tek geliştirici tarafından Claude Code ile eşli çalışılarak geliştirildi (ortak yazarlı
+commit'ler git geçmişinde işaretli). Ürünün kendisi "AI senin yerine konuşmaz" sözleşmesi üzerine kurulu; aynı
 disiplin geliştirme sürecine de uygulandı:
 
 - **Kararlar ölçümle verilir.** LLM seçimi tahminle değil projenin kendi kıyaslama betikleriyle
@@ -285,7 +300,7 @@ disiplin geliştirme sürecine de uygulandı:
 - **Sınırlar kodda kilitli.** Kanıt motorunun LLM'i import edememesi bir kural değil, CI adımıdır
   (`scripts/check_architecture.py` + denetleyicinin kendisini sınayan `verify_arch_guard.py`).
 - **Kalıcı bağlam.** `CLAUDE.md` pazarlıksız kısıtları, `DESIGN.md` tasarım sözleşmesini,
-  `design/decisions.md` her UI turunun gerekçesini taşır; 11 ADR mimari kararları kaydeder.
+  `design/decisions.md` her UI turunun gerekçesini taşır; ADR'ler (`docs/ADR-*`) mimari kararları kaydeder.
 - **Görsel doğrulama döngüsü.** Arayüz işleri `scripts/ui_check.py` ile dört ekran genişliğinde
   çekilip yatay taşma ve konsol hatası ölçülerek kapatılır.
 

@@ -1,5 +1,7 @@
 # Phase 28: Operational & Production Certification
 
+> **Tarihli kayıt (2026-08-25).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`.
+
 **System:** PolitikDesk — Modular-Monolith Political Intelligence & Editorial Platform  
 **Certification Date:** 2026-08-25  
 **Auditing Role:** Principal Software Engineer, Staff SRE, Performance Engineer, Security Reviewer & Independent Production Auditor  

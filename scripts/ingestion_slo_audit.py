@@ -97,7 +97,7 @@ def run_ingestion_slo_audit() -> dict:
             "is_operating": is_operating,
             "fetch_success_rate": round(
                 (f_log.get("success_fetches", 0) / f_log["total_fetches"]) * 100.0, 1
-            ) if f_log.get("total_fetches", 0) > 0 else (100.0 if total_arts > 0 else 0.0),
+            ) if f_log.get("total_fetches", 0) > 0 else None,  # kayıt yoksa oran yok; makale sayısından üretilmez
         })
 
     return {

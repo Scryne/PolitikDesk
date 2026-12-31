@@ -285,3 +285,16 @@ def test_ui_times_are_in_the_users_timezone() -> None:
     assert fmt.full_date(moment.isoformat()) == "26 Ağu 2026"
     assert fmt.date_time(datetime(2026, 8, 25, 22, 30)) == "25 Ağu 22:30"
     assert json.dumps(fmt.precise(moment))
+
+
+@pytest.mark.db
+def test_rejected_draft_has_no_publish_link_until_it_is_accepted(event) -> None:  # noqa: ANN001
+    draft_id = _generate(event)["draft_id"]
+    service.apply_action(draft_id=draft_id, action="rejected")
+    with pytest.raises(GroundingBlocked, match="reddedildi"):
+        service.publish_payload(draft_id)
+    page = TestClient(app).get(f"/draft/{draft_id}").text
+    assert "Bu taslak reddedildi" in page
+    assert "<b>Yayımlanabilir.</b>" not in page
+    service.apply_action(draft_id=draft_id, action="accepted")
+    assert service.publish_payload(draft_id)["text"] == GOOD

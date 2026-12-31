@@ -91,7 +91,7 @@ METRIC_TARGETS: Final[dict[str, dict[str, Any]]] = {
         "unit": "dk",
         "target": 20.0,
         "direction": "lower",
-        "note": "AZ OLMASI İYİ — ürünün vaadi zaman tasarrufu (Spec §13.3)",
+        "note": "AZ OLMASI İYİ — ürünün vaadi zaman tasarrufu",
     },
     "correction_rate": {
         "label": "Düzeltme oranı",

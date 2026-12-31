@@ -19,6 +19,7 @@ hedefi değil — bu yüzden liste sade bir tablodur, kart ızgarası değil.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from fastapi import APIRouter, HTTPException
@@ -123,6 +124,11 @@ def briefing_index() -> str:
     return page("Brifingler", body, active="/briefing", crumbs=(("Brifingler", None),))
 
 
+def _without_open_pixel(body_html: str) -> str:
+    """Uygulama içi önizleme, e-postanın açıldığı anlamına gelmez; izleme görseli çıkarılır."""
+    return re.sub(r"<img[^>]*/briefing/open/[^>]*>", "", body_html)
+
+
 @router.get("/briefing/open/{token}.gif")
 def briefing_open_pixel(token: str) -> Response:
     """E-postadaki izleme ucu (F3-17 metriği).
@@ -212,7 +218,7 @@ def briefing_page(on: str, slot: generator.Slot = "morning") -> str:
 </div>
 {
         card(
-            f'<iframe srcdoc="{esc(record["body_html"])}" sandbox '
+            f'<iframe srcdoc="{esc(_without_open_pixel(record["body_html"]))}" sandbox '
             f'style="width:100%;height:72vh;border:0;border-radius:var(--radius-md);'
             f'background:var(--color-surface)" title="Brifing gövdesi" loading="lazy"></iframe>',
             cls="flush",

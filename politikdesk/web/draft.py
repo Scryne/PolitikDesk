@@ -48,6 +48,7 @@ from politikdesk.web.ui import (
     ruled,
 )
 from politikdesk.web.ui import format as fmt
+from politikdesk.web.ui.format import shorten
 
 router = APIRouter(tags=["web"])
 
@@ -97,6 +98,11 @@ def _gate_summary(draft: dict[str, Any], review: dict[str, Any]) -> str:
             "<p><b>Yayın engelleyici var.</b> Kanıta bağlanamayan sayısal "
             "iddia bulunuyor; devam etmek için aşağıdaki kutuyu işaretlemen "
             "gerekiyor.</p>",
+            tone="warn",
+        )
+    if draft.get("user_action") in ("rejected", "regenerated"):
+        return notice(
+            "<p><b>Bu taslak reddedildi.</b> Yayımlamak istersen önce kabul et.</p>",
             tone="warn",
         )
     return notice(
@@ -411,7 +417,8 @@ async function pdAct(action){{
     }}
     var data = await r.json();
     if (action === 'regenerated') {{ location.href = '/event/' + EVENT_ID; return; }}
-    window.pdToast(data.is_grounded === false
+    if (action === 'rejected') window.pdToast('Taslak reddedildi.');
+    else window.pdToast(data.is_grounded === false
       ? 'Kaydedildi ama metin denetimden geçmedi. Ayrıntı Grounding panelinde.'
       : 'Kaydedildi.');
     setTimeout(function(){{ location.reload(); }}, 900);
@@ -437,7 +444,7 @@ window.pdAction('override-toggle', function(el){{
         active="/feed",
         crumbs=(
             ("Gündem", "/feed"),
-            (draft["event_title"][:40], f"/event/{draft['event_id']}"),
+            (shorten(draft["event_title"], 40), f"/event/{draft['event_id']}"),
             (angle_label, None),
         ),
         extra_js=js,

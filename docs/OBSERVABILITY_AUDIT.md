@@ -1,5 +1,7 @@
 # Observability Truthfulness & Metric Integrity Audit
 
+> **Tarihli kayıt (2026-08-25).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`.
+
 **Certification Date:** 2026-08-25  
 **Evaluation Scope:** 14 Pipeline Stage Metric Queries, Publication Cycle Isolation, Oldest-Hours Math, SRE Snapshot Aggregations, Alert Severity Calibration.  
 **Audit Standard:** Observability Verification Harness (`scripts/observability_truthfulness_audit.py`).

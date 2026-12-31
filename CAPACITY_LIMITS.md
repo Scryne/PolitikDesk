@@ -1,5 +1,7 @@
 # POLITIKDESK — CAPACITY LIMITS & SATURATION AUDIT (PHASE 27)
 
+> **Tarihli kayıt (2026-08-24).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`.
+
 **Tarih:** 2026-08-24T21:35:00Z  
 **Denetim Tipi:** Progressive Concurrency & Stress Saturation Benchmark  
 **Hedef Sistem:** PolitikDesk High-Availability Web & Pipeline Stack  

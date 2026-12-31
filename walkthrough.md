@@ -1,5 +1,7 @@
 # PolitikDesk — Üretime Hazırlık Denetimi ve Canlıya Alma Kapanış Raporu
 
+> **Tarihli kayıt (2026-08-16).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`.
+
 **Tarih:** 16 Ağustos 2026  
 **Sürüm:** 3.5.0  
 **Canlıya Alma Kararı:** **GO (Üretime Hazır)**  

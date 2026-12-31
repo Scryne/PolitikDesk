@@ -1,5 +1,7 @@
 # Güvenlik Gözden Geçirmesi — F4-09
 
+> **Tarihli kayıt (2026-08-13).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`. Sonradan değişenler: kimlik doğrulama var (`PD_API_TOKEN`), POST isteklerinde köken denetimi var ve aşağıda "kabul edilen" denen DNS rebinding boşluğu kapandı (adres bağlantı anında da denetleniyor).
+
 **Tarih:** 13 Ağustos 2026 · **Kapsam:** sır yönetimi, ağ maruziyeti, oran
 sınırlama, girdi doğrulama, SSRF, XSS, SQL enjeksiyonu
 **Tehdit modeli:** tek kullanıcılı kişisel araç, tek Windows makinesinde

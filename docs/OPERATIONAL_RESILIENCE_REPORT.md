@@ -1,5 +1,7 @@
 # Operational Resilience & Infrastructure Chaos Certification
 
+> **Tarihli kayıt (2026-08-25).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`. Üretici betik bağlantı koparmıyor ve 429 yanıtı üretmiyor; bu iki satır yapılandırma kontrolüdür.
+
 **Certification Date:** 2026-08-25  
 **Evaluation Scope:** Celery Queue Isolation, PostgreSQL Connection Pool Failover/Recovery, Circuit Breaker State Transitions, LLM 429 Backoff & Hybrid Fallback.  
 **Audit Standard:** Fault Injection Script (`scripts/infra_chaos_certification.py`) & Chaos Test Suite (`tests/test_phase26_chaos_and_resilience.py`).

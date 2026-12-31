@@ -124,3 +124,13 @@ def test_minister_title_resolves_to_the_ministry() -> None:
 
     names = {e.canonical_name for e in extract_institutions("Ticaret Bakanı ihracatı açıkladı")}
     assert "Ticaret Bakanlığı" in names
+
+
+def test_constitutional_court_president_changed_in_december_2026() -> None:
+    """Soyadı ortak olan iki kişi (Muhterem / Muharrem İnce) birbirine karışmamalı."""
+    from politikdesk.nlp.entities import extract_political_actors
+
+    text = "AYM Başkanı Muhterem İnce göreve başladı."
+    new = {actor.canonical_name for actor in extract_political_actors(text)}
+    assert "Muhterem İnce" in new
+    assert "Muharrem İnce" not in new

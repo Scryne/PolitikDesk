@@ -109,6 +109,13 @@ class CheckBlocked(GroundingBlocked):
         return {**super().as_dict(), "reason": "check_blocking"}
 
 
+class DraftDiscarded(GroundingBlocked):
+    """Reddedilmiş ya da yenisiyle değiştirilmiş taslak yayın köprüsüne çıkmaz."""
+
+    def as_dict(self) -> dict[str, Any]:
+        return {**super().as_dict(), "reason": "discarded"}
+
+
 @dataclass(frozen=True)
 class ClaimForGeneration:
     """Üretime girecek tek bir iddia ve kanıtı.

@@ -495,6 +495,7 @@ def _error_page(status: int, detail: str) -> HTMLResponse:
         error_state(
             title,
             body,
+            heading=1,
             # Bölüm 10.4: ne oldu → neden → NASIL ÇÖZÜLÜR. Aksiyon şart.
             retry=button("Gündeme dön", href="/feed", variant="primary", icon_name="arrow-left"),
             # Teknik ayrıntı küçük ve altta.

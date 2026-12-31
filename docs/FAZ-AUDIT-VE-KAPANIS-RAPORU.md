@@ -1,5 +1,7 @@
 # PolitikDesk — Yol Haritası (Faz 0 – Faz 15) Kapsamlı Denetim ve Kapanış Raporu
 
+> **Tarihli kayıt (2026-08-15).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`.
+
 **Tarih:** 15 Ağustos 2026  
 **Denetlenen Belge:** `POLITIKDESK-FAZ-FAZ-YOL-HARITASI.md` (v1.0)  
 **Denetim Kapsamı:** Faz 0'dan Faz 15'e kadar tüm fazların fiili durum analizi, tamamlanan maddelerin doğrulanması ve tespit edilen eksikliklerin giderilmesi.

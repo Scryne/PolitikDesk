@@ -125,8 +125,10 @@ def drain_all(
                 ]
                 nlp_repo.link_article_entities(row["id"], entity_ids)
                 processed.append(row["id"])
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                print(f"HATA: makale {row['id']}: {type(exc).__name__}: {exc}")
+                if errors is not None and "2. Varlık Çıkarımı (NER)" not in errors:
+                    errors.append("2. Varlık Çıkarımı (NER)")
         nlp_repo.mark_entities_extracted(processed)
         return len(processed)
 

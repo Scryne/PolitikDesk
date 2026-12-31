@@ -63,7 +63,7 @@
 - **Mehmet Fatih Kacır** — Sanayi ve Teknoloji Bakanı
 
 ### 2.3 Yüksek Yargı ve Bağımsız Kurul Başkanları
-- **Kadir Özkaya** — Anayasa Mahkemesi Başkanı (süresi 22 Aralık 2026'da doluyor; seçim süreci başladı)
+- **Muhterem İnce** — Anayasa Mahkemesi Başkanı (9 Aralık 2026'da seçildi: [NTV](https://www.ntv.com.tr/turkiye/yeni-anayasa-mahkemesi-baskani-belli-oldu-1754602); göreve başladığı 22 Aralık 2026'da duyuruldu: [CNN Türk](https://cnnturk.com/video/turkiye/anayasa-mahkemesine-yeni-baskan-muhterem-ince-resmen-gorevi-devraldi-3510636)). Kadir Özkaya önceki başkan olarak katalogda kalır. *Bu satır 31 Aralık 2026'da tek başına güncellendi; kataloğun geri kalanı yeniden doğrulanmadı.*
 - **Ömer Kerkez** — Yargıtay Başkanı
 - **Zeki Yiğit** — Danıştay Başkanı
 - **Serdar Mutta** — Yüksek Seçim Kurulu (YSK) Başkanı (6 Mayıs 2026; önceki: Ahmet Yener)
@@ -125,7 +125,7 @@ erişilemedi). 15 Ağustos 2026 sürümündeki satırların ~31'i değişmiş ya
 değişikliği, YSK, RTÜK, Kamu Başdenetçisi, Saadet, Memleket Partisi, Manisa). "Yusuf Ziya Yılmaz — AK Parti Yerel
 Yönetimler Başkanı" satırı devir tarihi doğrulanamadığı için çıkarıldı; "Kadir Budak" Van ile ilişkili bulunamadı.
 
-**Belirsiz kalanlar (bir sonraki doğrulamada öncelikli):** AYM başkanlık seçimi (Aralık 2026); AK Parti Grup Başkanı
+**Belirsiz kalanlar (bir sonraki doğrulamada öncelikli):** AK Parti Grup Başkanı
 Abdullah Güler ve GBV Özlem Zengin, İYİ Parti GBV Turhan Çömez (2026 teyidi yok); CHP genel başkanlığı davası
 (Yargıtay 3. HD); Eskişehir, Denizli ve Tekirdağ başkanlarının güncel partisi.
 

@@ -1,5 +1,7 @@
 # PostgreSQL Trigram Search Performance Certification
 
+> **Tarihli kayıt (2026-08-25).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`.
+
 **Certification Date:** 2026-08-25  
 **Database Engine:** PostgreSQL 16.14 (Debian 16.14-1.pgdg12+1) on x86_64  
 **Audit Standard:** Measured execution via `EXPLAIN (ANALYZE, BUFFERS)` & latency percentile profiling.

@@ -1,4 +1,7 @@
 # POLİTİKDESK — SİYASET VE YASAMA DİKEYİ (FAZ S3) UYGULAMA VE DOĞRULAMA RAPORU
+
+> **Tarihli kayıt (2026-08-15).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`.
+
 **Tarih:** 15 Ağustos 2026  
 **Kapsam:** Phase S3 (Siyaset Dikey Boru Hattı Entegrasyonu, Aday Sınırlandırma, Accountability API & Editoryal Ekranlar)  
 **Karar:** 🟢 PASS — S3 PIPELINE & VIEWS PRODUCTION-READY  

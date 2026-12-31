@@ -1,4 +1,7 @@
 # PolitikDesk — Final Independent Production Gate
+
+> **Tarihli kayıt (2026-08-18).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`.
+
 ## Zero-Trust Release Certification / Claim Destruction Audit
 
 ## 1. Executive Verdict

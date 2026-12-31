@@ -1,5 +1,7 @@
 # Sustained Workload Soak & Resource Capacity Certification
 
+> **Tarihli kayıt (2026-08-25).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`.
+
 **Certification Date:** 2026-08-25  
 **Evaluation Scope:** 3,000 API/Web requests across all system endpoints, Memory RSS Profiling, Connection Pool Saturation, Throughput Capacity.  
 **Audit Standard:** Sustained Workload Harness (`scripts/soak_and_capacity_certification.py`).

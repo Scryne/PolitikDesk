@@ -1,5 +1,7 @@
 # PWA Browser Acceptance & Service Worker Resilience Certification
 
+> **Tarihli kayıt (2026-08-25).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`.
+
 **Certification Date:** 2026-08-25  
 **Evaluation Scope:** Progressive Web App (W3C Manifest), Service Worker Cache Lifecycle, Shell Precache Integrity, Offline Fallback & Recovery.  
 **Audit Standard:** Browser & E2E Acceptance Verification (`tests/test_pwa_playwright_e2e.py`).

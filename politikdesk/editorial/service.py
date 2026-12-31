@@ -34,6 +34,7 @@ from politikdesk.editorial.generator import (
 from politikdesk.editorial.grounding_check import check as grounding_check
 from politikdesk.editorial.guards import (
     CheckBlocked,
+    DraftDiscarded,
     GenerationBlocked,
     GroundingBlocked,
     generation_block_reason,
@@ -420,6 +421,9 @@ def publish_payload(draft_id: int, *, override: bool = False) -> dict[str, Any]:
     draft = repository.get_draft(draft_id)
     if draft is None:
         raise LookupError(f"Taslak yok: {draft_id}")
+
+    if draft.get("user_action") in ("rejected", "regenerated"):
+        raise DraftDiscarded("Bu taslak reddedildi. Yayımlamak için önce kabul et.")
 
     _require_publishable(
         draft_id,

@@ -1,4 +1,7 @@
 # PolitikDesk — Claim-to-Evidence Matrix
+
+> **Tarihli kayıt (2026-08-18).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`.
+
 ## Zero-Trust Independent Verification Ledger
 
 | ID | Claim Area | Audit Claim | Code Implementation | Test Location | Adversarial / Negative Test | Mutation Verification | Status |

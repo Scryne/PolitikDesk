@@ -1,4 +1,7 @@
 # POLİTİKDESK — SİYASET VE YASAMA DİKEYİ (FAZ S2) UYGULAMA VE DOĞRULAMA RAPORU
+
+> **Tarihli kayıt (2026-08-15).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`.
+
 **Event Relations, Deterministik Puanlama Motoru & “Hesap Sor” Hattı**  
 **Tarih:** 15 Ağustos 2026 · **Kapsam:** Spec v3.4 §7.3, §8.3, §14.1 (Siyaset ve Yasama Dikey Fazı S2)  
 **Karar:** 🟢 PASS — S2 ENGINE & DATA MODEL VALIDATED

@@ -1,5 +1,7 @@
 # PolitikDesk — Final Zero-Gap Adversarial Audit
 
+> **Tarihli kayıt (2026-08-18).** Buradaki sayılar ve "PASS" sonuçları o güne aittir, sonradan yeniden ölçülmedi. Güncel durum: `DURUM.md`.
+
 ## 1. Executive Verdict
 
 **`PRODUCTION READY — ZERO UNVERIFIED CRITICAL/HIGH GAPS`**

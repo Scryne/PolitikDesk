@@ -499,6 +499,30 @@ def registered_sources(vertical: str | None = None) -> list[dict[str, Any]]:
         return [dict(r) for r in cur.fetchall()]
 
 
+def hidden_event(event_id: int) -> tuple[int | None, bool]:
+    """Görünmeyen olay nerede: (birleştirildiği olayın kimliği, reddedildi mi)."""
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            WITH RECURSIVE chain AS (
+              SELECT id, merged_into_id, review_flag, 0 AS depth FROM events WHERE id = %s
+              UNION ALL
+              SELECT e.id, e.merged_into_id, e.review_flag, c.depth + 1
+                FROM events e JOIN chain c ON e.id = c.merged_into_id
+               WHERE c.depth < 20
+            )
+            SELECT id, merged_into_id, review_flag FROM chain ORDER BY depth DESC LIMIT 1
+            """,
+            (event_id,),
+        )
+        row = cur.fetchone()
+    if row is None or row["merged_into_id"] is not None:
+        return None, False
+    if row["review_flag"] == "rejected":
+        return None, True
+    return (row["id"] if row["id"] != event_id else None), False
+
+
 def event_page(event_id: int, user_id: int) -> dict[str, Any] | None:
     """Olay sayfasının tüm bölümleri (Spec §14.3, F3-03…F3-07)."""
     with connection() as conn, conn.cursor() as cur:
