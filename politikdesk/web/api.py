@@ -23,7 +23,7 @@ from politikdesk.editorial import service
 from politikdesk.editorial.generator import ANGLES
 from politikdesk.editorial.guards import GenerationBlocked, GroundingBlocked
 from politikdesk.editorial.profile_compiler import compile_and_store, load_profile
-from politikdesk.llm.errors import BudgetExceeded, LLMError
+from politikdesk.llm.errors import BudgetExceeded, LLMError, user_message
 from politikdesk.metrics import record_activity
 from politikdesk.observability import get_logger
 from politikdesk.users import current_user_id
@@ -113,13 +113,13 @@ def create_draft(event_id: int, payload: DraftRequest) -> dict[str, Any]:
     except BudgetExceeded as exc:
         raise HTTPException(
             status_code=429,
-            detail={"message": f"Günlük LLM bütçesi aşıldı: {exc}", "reason": "budget"},
+            detail={"message": f"{exc}. Dönem yenilenene kadar taslak üretilmez.", "reason": "budget"},
         ) from exc
     except LLMError as exc:
         raise HTTPException(
             status_code=502,
             detail={
-                "message": f"Model çağrısı başarısız: {type(exc).__name__}",
+                "message": user_message(exc),
                 "reason": "llm_error",
             },
         ) from exc

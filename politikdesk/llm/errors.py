@@ -85,3 +85,24 @@ class LLMRefusal(LLMError):
 
 class SchemaValidationError(LLMError):
     """Model çıktısı beklenen JSON şemasına uymadı."""
+
+
+def user_message(exc: LLMError) -> str:
+    """Hatanın ekranda okunacak hâli: ne oldu, ne yapılmalı. Sağlayıcı gövdesi girmez."""
+    if isinstance(exc, LLMModelUnpriced):
+        return "Seçili modelin fiyatı tanımlı değil; çağrı yapılmadı. PD_LLM_MODEL ayarına bak."
+    if isinstance(exc, LLMNotConfigured):
+        return f"Model anahtarı tanımlı değil ({exc.variable}). Anahtarı .env dosyasına ekle."
+    if isinstance(exc, LLMRefusal):
+        return "Model bu isteği yanıtlamayı reddetti. Başka bir açı dene."
+    if isinstance(exc, SchemaValidationError):
+        return "Model geçerli bir taslak döndürmedi. Yeniden dene."
+    if isinstance(exc, LLMHTTPError):
+        if exc.status_code in (401, 403):
+            return "Model sağlayıcısı anahtarı kabul etmedi. Anahtarı kontrol et."
+        if exc.status_code == 404:
+            return "Seçili model sağlayıcıda yok, kaldırılmış olabilir. Model adını güncelle."
+        if exc.status_code == 429:
+            return "Model sağlayıcısının istek sınırı doldu. Birkaç dakika sonra yeniden dene."
+        return f"Model sağlayıcısı yanıt veremedi (HTTP {exc.status_code}). Yeniden dene."
+    return "Model çağrısı tamamlanamadı. Yeniden dene."

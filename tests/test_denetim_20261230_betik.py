@@ -115,8 +115,8 @@ def test_two_duplicates_on_one_article_can_be_merged(db_conn) -> None:  # noqa: 
         ids = []
         for _ in range(3):
             cur.execute(
-                "INSERT INTO claims (event_id, claim_text, claim_type, evidence_status) "
-                "VALUES (%s, 'Politika faizi yüzde 40 oldu.', 'factual', 'unverified') RETURNING id",
+                "INSERT INTO claims (event_id, claim_text, claim_type, evidence_status, status_reason) "
+                "VALUES (%s, 'Politika faizi yüzde 40 oldu.', 'fact', 'unverified', '{}') RETURNING id",
                 (event,),
             )
             ids.append(cur.fetchone()["id"])
