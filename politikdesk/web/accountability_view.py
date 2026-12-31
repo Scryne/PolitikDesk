@@ -65,12 +65,12 @@ _ACCOUNTABILITY_JS = """
   function applyFilters() {
     var cards = document.querySelectorAll('#accountability-list [data-status]');
     var visible = 0;
-    var q = currentQuery.toLowerCase().trim();
+    var q = window.pdFold(currentQuery);
 
     cards.forEach(function(c) {
       var status = c.dataset.status;
       var rel = c.dataset.rel;
-      var text = (c.dataset.search || '').toLowerCase();
+      var text = window.pdFold(c.dataset.search);
       var matchesFilter = (currentFilter === 'all') ||
         (currentFilter === 'verified' && status === 'verified') ||
         (currentFilter === 'supported' && status === 'supported') ||
@@ -146,18 +146,18 @@ def accountability_page() -> HTMLResponse:
       {kpi("Çapraz eşleşme", fmt.number(matched_count), unit=f"/ {fmt.number(total_count)} vaat", icon_name="accountability")}
       {kpi("Doğrulanmış Atıf", fmt.number(verified_count), unit="vaka", icon_name="check")}
       {kpi("Desteklenen Kanıt", fmt.number(supported_count), unit="kayıt", icon_name="shield")}
-      {kpi("Tespit Edilen Çelişki", fmt.number(contra_count), unit="olay", icon_name="warning", higher_is_better=False)}
+      {kpi("Çelişki ilişkisi", fmt.number(contra_count), unit="olay", icon_name="warning", higher_is_better=False)}
     </div>
     """
 
     disclaimer_html = notice(
-        f"<p><b>Epistemik & Hukuki Çekince:</b> {esc(LEGAL_DISCLAIMER)}</p>"
+        f"<p><b>Çekince:</b> {esc(LEGAL_DISCLAIMER)}</p>"
     )
 
 
     if not digest:
         body = f"""
-        {page_head("Hesap Sor: Editoryal Hesap Verebilirlik", lede="Geçmiş vaatler, TBMM oylama tutanakları ve Sayıştay kamu zararı bulguları arasındaki çapraz eşleme.")}
+        {page_head("Hesap sor", lede="Geçmiş vaatler, TBMM oylama tutanakları ve Sayıştay kamu zararı bulguları arasındaki çapraz eşleme.")}
         {disclaimer_html}
         <div style="margin-top:var(--space-6)">
         {card(empty_state(
@@ -238,8 +238,15 @@ def accountability_page() -> HTMLResponse:
             "eşleşme kurulduğunda skor kırılımı burada görünür.</p>"
         )
 
-        search_blob = f"{speaker_raw} {event_title_esc} {promise_text_esc} {target_inst_or_actor} {target_title_esc}".replace(
-            '"', "&quot;"
+        search_blob = " ".join(
+            str(part or "")
+            for part in (
+                speaker_raw,
+                item.get("event_title"),
+                item.get("promise_text"),
+                target_inst_or_actor,
+                payload.get("target_title"),
+            )
         )
 
         card_content = f"""
@@ -286,8 +293,8 @@ def accountability_page() -> HTMLResponse:
 
     body = f"""
     {page_head(
-        "Hesap Sor: Editoryal Hesap Verebilirlik",
-        lede="Geçmiş vaatler, TBMM oylama tutanakları ve Sayıştay kamu zararı bulguları arasındaki çapraz eşleme ve nedensellik kütüğü.",
+        "Hesap sor",
+        lede="Geçmiş vaatler, TBMM oylama tutanakları ve Sayıştay kamu zararı bulguları arasındaki çapraz eşleme. Eşleşme nedensellik iddiası değildir.",
         actions=search_input("acc-search", "Vaka, aktör veya kurum ara…", action="search-acc"),
     )}
 

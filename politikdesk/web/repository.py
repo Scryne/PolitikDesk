@@ -246,7 +246,9 @@ def count_new_events(
             since_val = datetime.fromisoformat(text.replace(" ", "+"))
         if since_val.tzinfo is None:
             since_val = since_val.replace(tzinfo=UTC)
-    clauses = [_visible("e", cycle_id=cycle_id), "e.first_reported_at > %s"]
+    # `created_at`: olayın MASAYA girdiği an. `first_reported_at` haberin yayın saatidir;
+    # toplama ve kümeleme gecikmesi yüzünden yeni olay hep "eski" sayılıyordu.
+    clauses = [_visible("e", cycle_id=cycle_id), "e.created_at > %s"]
     params: list[Any] = [since_val]
     if vertical and vertical != "all":
         clauses.append("e.vertical = %s")

@@ -267,8 +267,10 @@ def pipeline_drain_endpoint() -> dict[str, Any]:
     """Boru hattındaki tüm bekleyen aşamaları anında boşaltır (F4-05)."""
     from scripts.drain_pipeline import drain_all
 
-    stats = drain_all()
-    return {"status": "ok", "stats": stats}
+    errors: list[str] = []
+    stats = drain_all(errors=errors)
+    # Aşama hatası yutulmaz: "ok" dönen ama yarısı çalışmamış bir tur yanıltır.
+    return {"status": "partial" if errors else "ok", "stats": stats, "errors": errors}
 
 
 @router.get("/stats")
@@ -394,6 +396,7 @@ def dashboard() -> str:
     """Tek sayfalık denetim panosu (F1-17/18/19 görsel karşılığı)."""
     from politikdesk import pipeline_health as ph
     from politikdesk.web.ui import (
+        action_attrs,
         button,
         card,
         cell,
@@ -522,14 +525,13 @@ def dashboard() -> str:
     dlq_tasks = list_dead_letter_tasks(limit=10, status="pending")
 
     if not dlq_tasks:
-        dlq_badge = '<span class="badge ok">0 Hata / Temiz</span>'
+        dlq_badge = '<span class="badge ok">temiz</span>'
         dlq_content = (
             '<p class="subtle" style="margin:0;font-size:var(--text-xs)">'
-            "Kuyrukta düşen veya başarısız olan görev yok. "
-            "Tüm Celery işleri sağlıklı işleniyor.</p>"
+            "Bütün denemeleri tükenip düşen görev yok.</p>"
         )
     else:
-        dlq_badge = f'<span class="badge bad">{dlq_summary["pending"]} Bekleyen Hata</span>'
+        dlq_badge = f'<span class="badge bad">{dlq_summary["pending"]} bekleyen</span>'
         dlq_rows = []
         for t in dlq_tasks:
             tid = t["id"]
@@ -537,24 +539,25 @@ def dashboard() -> str:
                 f"<b>{esc(t['exception_type'])}</b>: {esc(t['exception_message'][:100])}"
             )
             retry_btn = (
-                f'<button class="btn sm primary" data-action="dlq-retry" data-id="{tid}" '
-                f'title="Görevi tekrar çalıştır">Yeniden Dene</button>'
+                f'<button class="btn sm" type="button"{action_attrs("dlq-retry", tid)} '
+                f'title="Görevi tekrar kuyruğa al">Yeniden dene</button>'
             )
             discard_btn = (
-                f'<button class="btn sm ghost" data-action="dlq-discard" data-id="{tid}" '
-                f'title="Görevi yoksay / arşivle">Arşivle</button>'
+                f'<button class="btn sm ghost" type="button"{action_attrs("dlq-discard", tid)} '
+                f'title="Görevi yeniden denemeden kapat">Arşivle</button>'
             )
             actions_html = f'<div style="display:flex;gap:4px">{retry_btn}{discard_btn}</div>'
             dlq_rows.append(
                 "<tr>"
                 + cell(f"<code>{esc(t['task_name'])}</code>", label="Görev")
                 + cell(exc_summary, label="Hata")
-                + cell(esc(str(t["created_at"])[:19]), label="Tarih")
+                + cell(esc(fmt.date_time(t["created_at"])), label="Tarih")
                 + cell(actions_html, label="İşlem")
                 + "</tr>"
             )
         retry_all_html = (
-            '<button class="btn sm" data-action="dlq-retry-all">Tümünü Yeniden Dene</button>'
+            f'<button class="btn sm" type="button"{action_attrs("dlq-retry-all")}>'
+            "Tümünü yeniden dene</button>"
             if len(dlq_tasks) > 1
             else ""
         )
@@ -570,7 +573,7 @@ def dashboard() -> str:
 
     dlq_card_html = card(
         dlq_content,
-        title=f"Dead-Letter Queue (DLQ) & Kendini Onarma · {dlq_summary['pending']}",
+        title=f"Düşen görevler · {dlq_summary['pending']}",
         actions=dlq_badge,
     )
 
@@ -582,7 +585,7 @@ def dashboard() -> str:
             "İÇERİSİNE. İkisi ayrı sorular sorar ve ayrı arızaları yakalar.",
             actions=(
                 button(
-                    "Boru Hattını Boşalt",
+                    "Boru hattını boşalt",
                     action="drain",
                     variant="primary",
                     icon_name="pipeline",
@@ -655,7 +658,7 @@ def dashboard() -> str:
                 ),
                 beat_rows,
             ),
-            title=f"Zamanlanmış Görev Çizelgesi (Beat) · {len(beat_summary)}",
+            title=f"Zamanlanmış görevler · {len(beat_summary)}",
             actions='<span class="subtle" style="font-size:var(--text-xs)">'
             "otomatik zamanlanmış işler</span>",
         )
@@ -675,24 +678,43 @@ def dashboard() -> str:
 """
     # Faz 7: eskiden `onclick` özniteliğine gömülü tek satırlık bir ifadeydi.
     drain_js = """
-window.pdAction('drain', function(el){
-  el.disabled = true;
-  el.innerText = 'İşleniyor...';
-  fetch('/admin/drain', {method: 'POST'}).then(function(){ location.reload(); });
+function pdDone(text){
+  window.pdToast(text);
+  setTimeout(function(){ location.reload(); }, 900);
+}
+window.pdAction('drain', async function(el){
+  var ok = await window.pdAsk({
+    title: 'Bekleyen aşamalar şimdi işlensin mi?',
+    text: 'Bütün aşamalar sırayla çalışır ve birkaç dakika sürebilir. İddia çıkarımı ' +
+          'model çağrısı yapar ve günlük LLM bütçesinden düşer.',
+    ok: 'Boru hattını boşalt'
+  });
+  if (ok === null) return;
+  var label = el.querySelector('span');
+  var before = label.textContent;
+  label.textContent = 'İşleniyor…';
+  var r = await window.pdPost(el, '/admin/drain', 'Boru hattı boşaltılamadı.');
+  if (!r) { label.textContent = before; return; }
+  var data = await r.json();
+  if (data.errors && data.errors.length) {
+    el.disabled = false;
+    label.textContent = before;
+    window.pdToast('Şu aşamalar yarıda kaldı: ' + data.errors.join(', ') + '. Kayıtlara bak.');
+    return;
+  }
+  pdDone('Bekleyen aşamalar işlendi.');
 });
-window.pdAction('dlq-retry', function(el){
-  var id = el.dataset.id;
-  el.disabled = true;
-  fetch('/admin/dlq/' + id + '/retry', {method: 'POST'}).then(function(){ location.reload(); });
+window.pdAction('dlq-retry', async function(id, el){
+  if (await window.pdPost(el, '/admin/dlq/' + id + '/retry', 'Görev yeniden kuyruğa alınamadı.'))
+    pdDone('Görev yeniden kuyruğa alındı.');
 });
-window.pdAction('dlq-discard', function(el, ev){
-  var id = el.dataset.id;
-  el.disabled = true;
-  fetch('/admin/dlq/' + id + '/discard', {method: 'POST'}).then(function(){ location.reload(); });
+window.pdAction('dlq-discard', async function(id, el){
+  if (await window.pdPost(el, '/admin/dlq/' + id + '/discard', 'Görev arşivlenemedi.'))
+    pdDone('Görev arşivlendi.');
 });
-window.pdAction('dlq-retry-all', function(el){
-  el.disabled = true;
-  fetch('/admin/dlq/retry-all', {method: 'POST'}).then(function(){ location.reload(); });
+window.pdAction('dlq-retry-all', async function(el){
+  var r = await window.pdPost(el, '/admin/dlq/retry-all', 'Görevler kuyruğa alınamadı.');
+  if (r) pdDone((await r.json()).requeued_count + ' görev yeniden kuyruğa alındı.');
 });
 """
     return page(

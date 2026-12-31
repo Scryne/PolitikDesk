@@ -13,8 +13,9 @@ from typing import Any
 from politikdesk.political_memory.relation_engine import RelationResult
 
 LEGAL_DISCLAIMER = (
-    "Bu analiz resmî ve doğrulanmış veri kaynaklarının deterministik eşleştirmesine dayanır. "
-    "Doğrudan şahsi cezai veya hukuki sorumluluk hükmü içermez; editoryal kanıt zinciridir."
+    "Bu ekran vaatlerle resmî kayıtların kural tabanlı eşleştirmesidir; eşleşmelerin bir "
+    "bölümü olasıdır ve öyle etiketlenir. Doğrudan "
+    "şahsi cezai veya hukuki sorumluluk hükmü içermez; editoryal kanıt zinciridir."
 )
 
 

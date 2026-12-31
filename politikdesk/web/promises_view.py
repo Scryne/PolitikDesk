@@ -8,6 +8,7 @@ teyitlerini tablo/kart görünümünde listeler.
 from __future__ import annotations
 
 import urllib.parse
+from typing import Any
 
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
@@ -32,12 +33,37 @@ from politikdesk.web.ui import format as fmt
 router = APIRouter(tags=["web"])
 
 
-def _outcome_badge(outcome: str) -> str:
-    if outcome == "fulfils":
-        return f'<span class="badge strong">{icon("check", 13)}Gerçekleşti (Kanunlaştı)</span>'
-    if outcome in ("fails", "contradicts"):
-        return f'<span class="badge contra">{icon("close", 13)}Çelişki / Reddedildi</span>'
-    return f'<span class="badge partial">{icon("clock", 13)}Takipte / Süreç Devam Ediyor</span>'
+# Vaadin ekrandaki dört hâli. Kesin hüküm yalnız ilişki `verified` ise verilir;
+# skorla kurulmuş eşleşme "olabilir"dir (bulgu 50).
+_OUTCOMES = {
+    "fulfils": ("strong", "check", "Gerçekleşti"),
+    "contradicts": ("contra", "close", "Gerçekleşmedi ya da çelişti"),
+    "possible": ("partial", "clock", "Olası eşleşme"),
+    "pending": ("neutral", "clock", "Takipte"),
+}
+
+
+def _outcome_key(promise: dict[str, Any]) -> str:
+    relation = promise.get("outcome_relation")
+    if relation not in ("fulfils", "fails", "contradicts"):
+        return "pending"
+    if promise.get("relation_status") != "verified":
+        return "possible"
+    return "fulfils" if relation == "fulfils" else "contradicts"
+
+
+def _outcome_badge(promise: dict[str, Any]) -> str:
+    key = _outcome_key(promise)
+    tone, icon_name, label = _OUTCOMES[key]
+    badge = f'<span class="badge {tone}">{icon(icon_name, 13)}{esc(label)}</span>'
+    if key != "possible":
+        return badge
+    direction = (
+        "karşılanmış olabilir"
+        if promise.get("outcome_relation") == "fulfils"
+        else "karşılanmamış olabilir"
+    )
+    return badge + f'<div class="cell-sub">{direction}, doğrulanmadı</div>'
 
 
 _PROMISES_JS = """
@@ -48,15 +74,12 @@ _PROMISES_JS = """
   function applyFilters() {
     var rows = document.querySelectorAll('#promises-table-body tr[data-outcome]');
     var visible = 0;
-    var q = currentQuery.toLowerCase().trim();
+    var q = window.pdFold(currentQuery);
 
     rows.forEach(function(r) {
       var outcome = r.dataset.outcome;
-      var text = (r.dataset.search || '').toLowerCase();
-      var matchesOutcome = (currentFilter === 'all') ||
-        (currentFilter === 'fulfils' && outcome === 'fulfils') ||
-        (currentFilter === 'contradicts' && (outcome === 'fails' || outcome === 'contradicts')) ||
-        (currentFilter === 'pending' && outcome !== 'fulfils' && outcome !== 'fails' && outcome !== 'contradicts');
+      var text = window.pdFold(r.dataset.search);
+      var matchesOutcome = currentFilter === 'all' || currentFilter === outcome;
       var matchesText = !q || text.indexOf(q) !== -1;
 
       if (matchesOutcome && matchesText) {
@@ -115,31 +138,31 @@ def promises_page() -> HTMLResponse:
 
 
     total_count = len(promises)
-    fulfilled_count = sum(1 for p in promises if p.get("outcome_relation") == "fulfils")
-    contra_count = sum(
-        1 for p in promises if p.get("outcome_relation") in ("fails", "contradicts")
-    )
-    pending_count = total_count - (fulfilled_count + contra_count)
+    outcomes = [_outcome_key(p) for p in promises]
+    fulfilled_count = outcomes.count("fulfils")
+    contra_count = outcomes.count("contradicts")
+    possible_count = outcomes.count("possible")
+    pending_count = outcomes.count("pending")
 
     kpis_html = f"""
     <div class="kpis" style="margin-bottom:var(--space-6)">
-      {kpi("Toplam Taahhüt", fmt.number(total_count), unit="vaat", icon_name="promise")}
-      {kpi("Gerçekleşen", fmt.number(fulfilled_count), unit="kanun/karar", icon_name="check")}
-      {kpi("Çelişen / Reddedilen", fmt.number(contra_count), unit="kayıt", icon_name="warning", higher_is_better=False)}
-      {kpi("Takip Edilen", fmt.number(pending_count), unit="süreç", icon_name="clock")}
+      {kpi("Takipte", fmt.number(pending_count), unit="vaat", icon_name="clock", delta_note=f"son {fmt.number(total_count)} vaat içinde")}
+      {kpi("Gerçekleşen", fmt.number(fulfilled_count), unit="vaat", icon_name="check", delta_note="resmî atıfla doğrulandı")}
+      {kpi("Gerçekleşmeyen", fmt.number(contra_count), unit="vaat", icon_name="warning", delta_note="resmî atıfla doğrulandı")}
+      {kpi("Olası eşleşme", fmt.number(possible_count), unit="vaat", icon_name="link", delta_note="skorla kuruldu, doğrulanmadı")}
     </div>
     """
 
     disclaimer_html = notice(
-        f"<p><b>Epistemik & Hukuki Çekince:</b> {esc(LEGAL_DISCLAIMER)}</p>"
+        f"<p><b>Çekince:</b> {esc(LEGAL_DISCLAIMER)}</p>"
     )
 
 
 
     rows_html = []
     for p in promises:
-        outcome = p.get("outcome_relation") or "pending"
-        badge = _outcome_badge(outcome)
+        outcome = _outcome_key(p)
+        badge = _outcome_badge(p)
         reported_date = esc(fmt.full_date(p.get("first_reported_at")))
         speaker_known = p.get("speaker")
         speaker_raw = speaker_known or "Belirtilmedi"
@@ -157,9 +180,7 @@ def promises_page() -> HTMLResponse:
         claim_esc = esc(p.get("claim_text") or "")
         event_id = p.get("event_id")
 
-        search_blob = f"{speaker_raw} {p.get('event_title', '')} {p.get('claim_text', '')}".replace(
-            '"', "&quot;"
-        )
+        search_blob = f"{speaker_raw} {p.get('event_title', '')} {p.get('claim_text', '')}"
 
         rows_html.append(
             f'<tr data-outcome="{esc(outcome)}" data-search="{esc(search_blob)}">'
@@ -191,7 +212,8 @@ def promises_page() -> HTMLResponse:
       <div id="promises-tabs" class="segment">
         <button type="button" aria-current="true"{action_attrs("filter-promises", "all")}>Tümü ({total_count})</button>
         <button type="button"{action_attrs("filter-promises", "fulfils")}>Gerçekleşen ({fulfilled_count})</button>
-        <button type="button"{action_attrs("filter-promises", "contradicts")}>Çelişen / Reddedilen ({contra_count})</button>
+        <button type="button"{action_attrs("filter-promises", "contradicts")}>Gerçekleşmeyen ({contra_count})</button>
+        <button type="button"{action_attrs("filter-promises", "possible")}>Olası ({possible_count})</button>
         <button type="button"{action_attrs("filter-promises", "pending")}>Takipte ({pending_count})</button>
       </div>
     </div>
@@ -199,16 +221,16 @@ def promises_page() -> HTMLResponse:
 
     headers = (
         ("Aktör", ""),
-        ("Vaat / Taahhüt & Olay", ""),
-        ("Doğrulanmış Durum", ""),
-        ("İlk Kayıt", ""),
+        ("Vaat ve olay", ""),
+        ("Durum", ""),
+        ("İlk kayıt", ""),
         ("İşlem", ""),
     )
 
     body = f"""
     {page_head(
-        "Vaat Takip Masası",
-        lede="Siyasi aktörlerin kamuoyuna verdikleri taahhütlerin, kanunlaşma süreçlerinin ve gerçekleşme kayıtlarının doğrulanmış kütüğü.",
+        "Vaat takibi",
+        lede="Kim ne söz verdi, sonra ne oldu? Her vaat, kayda geçtiği olaya ve varsa onu karşılayan karara bağlanır.",
         actions=search_input("promise-search", "Aktör veya vaat ara…", action="search-promises"),
     )}
 

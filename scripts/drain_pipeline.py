@@ -38,6 +38,7 @@ def _drain_stage(
     batch_size: int = 100,
     max_batches: int = 50,
     extract_count_fn: Any = None,
+    errors: list[str] | None = None,
 ) -> int:
     """Tek bir aşamayı kuyruk bitene kadar döngüde çalıştırır."""
     print(f"[*] {name:<26} ", end="", flush=True)
@@ -51,6 +52,8 @@ def _drain_stage(
             res = fn(batch_size) if batch_size else fn()
         except Exception as e:  # noqa: BLE001
             print(f"HATA: {e}")
+            if errors is not None:
+                errors.append(name)
             return total
 
         if extract_count_fn:
@@ -71,7 +74,9 @@ def _drain_stage(
     return total
 
 
-def drain_all(*, skip_llm: bool = False, max_llm_events: int = 100) -> dict[str, int]:
+def drain_all(
+    *, skip_llm: bool = False, max_llm_events: int = 100, errors: list[str] | None = None
+) -> dict[str, int]:
     """Tüm boru hattını sırayla boşaltır."""
     load_env_file()
 
@@ -96,7 +101,7 @@ def drain_all(*, skip_llm: bool = False, max_llm_events: int = 100) -> dict[str,
             {row["id"]: vector for row, vector in zip(rows, vectors, strict=True)}
         )
 
-    stats["embedded"] = _drain_stage("1. Embedding", _embed_batch, batch_size=100)
+    stats["embedded"] = _drain_stage("1. Embedding", _embed_batch, batch_size=100, errors=errors)
 
     # 2. Varlık Çıkarımı
     from politikdesk.nlp import entities as ner
@@ -125,7 +130,7 @@ def drain_all(*, skip_llm: bool = False, max_llm_events: int = 100) -> dict[str,
         nlp_repo.mark_entities_extracted(processed)
         return len(processed)
 
-    stats["entities"] = _drain_stage("2. Varlık Çıkarımı (NER)", _entities_batch, batch_size=100)
+    stats["entities"] = _drain_stage("2. Varlık Çıkarımı (NER)", _entities_batch, batch_size=100, errors=errors)
 
     # 3. Kümeleme
     from politikdesk.clustering.pipeline import run as cluster_run
@@ -135,6 +140,7 @@ def drain_all(*, skip_llm: bool = False, max_llm_events: int = 100) -> dict[str,
         cluster_run,
         batch_size=100,
         extract_count_fn=lambda r: r.processed,
+        errors=errors,
     )
 
     # 4. İddia Çıkarımı (LLM)
@@ -147,6 +153,7 @@ def drain_all(*, skip_llm: bool = False, max_llm_events: int = 100) -> dict[str,
             batch_size=10,
             max_batches=max_llm_events // 10 if max_llm_events else 20,
             extract_count_fn=lambda r: r.events_processed,
+            errors=errors,
         )
     else:
         print("[*] 4. İddia Çıkarımı (LLM)    [ATLANDI] (--skip-llm bayrağı)")
@@ -160,6 +167,7 @@ def drain_all(*, skip_llm: bool = False, max_llm_events: int = 100) -> dict[str,
         evidence_run,
         batch_size=200,
         extract_count_fn=lambda r: r.claims_scored,
+        errors=errors,
     )
 
     # 6. Tarihsel Bağlam
@@ -170,6 +178,7 @@ def drain_all(*, skip_llm: bool = False, max_llm_events: int = 100) -> dict[str,
         context_run,
         batch_size=100,
         extract_count_fn=lambda r: r.get("events_processed", 0),
+        errors=errors,
     )
 
     # 7. Siyasi İlişkiler
@@ -182,6 +191,7 @@ def drain_all(*, skip_llm: bool = False, max_llm_events: int = 100) -> dict[str,
         pol_run,
         batch_size=100,
         extract_count_fn=lambda r: r.get("events_processed", 0),
+        errors=errors,
     )
 
     # 8. Takvim Eşleştirme
@@ -192,6 +202,7 @@ def drain_all(*, skip_llm: bool = False, max_llm_events: int = 100) -> dict[str,
         lambda _b=0: match_pending(),
         batch_size=0,
         extract_count_fn=lambda r: r.get("matched", 0),
+        errors=errors,
     )
 
     # Sağlık Raporu

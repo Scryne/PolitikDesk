@@ -215,6 +215,28 @@ window.pdReason = async function(r, fallback) {
   return fallback;
 };
 
+// `prompt()`/`confirm()` yerine ürünün kendi penceresi. Söz, iptalde `null`,
+// onayda metin (alan yoksa boş dizge) ile sonuçlanır.
+window.pdAsk = function(opts) {
+  return new Promise(function(resolve) {
+    var dlg = document.getElementById('pd-ask');
+    if (!dlg || dlg.open) { resolve(null); return; }
+    var field = document.getElementById('pd-ask-field');
+    var input = document.getElementById('pd-ask-input');
+    document.getElementById('pd-ask-title').textContent = opts.title;
+    document.getElementById('pd-ask-text').textContent = opts.text || '';
+    document.getElementById('pd-ask-ok').textContent = opts.ok;
+    field.hidden = !opts.label;
+    document.getElementById('pd-ask-label').textContent = opts.label || '';
+    input.value = '';
+    dlg.returnValue = '';
+    dlg.addEventListener('close', function() {
+      resolve(dlg.returnValue === 'ok' ? input.value.trim() : null);
+    }, {once: true});
+    dlg.showModal();
+  });
+};
+
 // Yazan düğmelerin ortak yolu: kilitle, gönder, hata olursa söyle ve kilidi aç.
 window.pdPost = async function(btn, url, failText, payload) {
   btn.disabled = true;
@@ -404,6 +426,25 @@ _CMD_PALETTE_HTML = """
     </div>
   </div>
 </div>
+"""
+
+# Açıklama metni `aria-describedby` ile okunur; `<dialog>` odak tuzağını ve Esc'yi
+# tarayıcıdan alır.
+_ASK_HTML = """
+<dialog id="pd-ask" class="ask" aria-labelledby="pd-ask-title" aria-describedby="pd-ask-text">
+  <form method="dialog">
+    <h2 class="h3" id="pd-ask-title"></h2>
+    <p id="pd-ask-text" class="subtle"></p>
+    <div class="field" id="pd-ask-field">
+      <label for="pd-ask-input" id="pd-ask-label"></label>
+      <textarea id="pd-ask-input" rows="3" maxlength="500"></textarea>
+    </div>
+    <div class="btn-row">
+      <button class="btn" type="submit" value="" formnovalidate>Vazgeç</button>
+      <button class="btn primary" type="submit" value="ok" id="pd-ask-ok">Onayla</button>
+    </div>
+  </form>
+</dialog>
 """
 
 _CMD_JS = """
@@ -695,6 +736,7 @@ def page(
 </div>
 </div>
 {_CMD_PALETTE_HTML}
+{_ASK_HTML}
 <div class="toast" id="pd-toast" role="status" aria-live="polite"></div>
 <script{nonce}>{scripts}</script>
 </body></html>"""

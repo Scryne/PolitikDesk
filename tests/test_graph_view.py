@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 from politikdesk.api.main import app
-from politikdesk.web.ui.tokens import DARK
+from politikdesk.political_memory import shift_store
 
 client = TestClient(app)
 
@@ -15,13 +15,15 @@ client = TestClient(app)
 def test_graph_page_endpoint():
     res = client.get("/graph")
     assert res.status_code == 200
-    assert "Siyasi İlişki ve İstihbarat Grafı" in res.text
+    assert "İlişki grafı" in res.text
     assert "pd-graph-canvas" in res.text
-    assert "Düğüm Detayı" in res.text
-    assert "Graf Lejantı" in res.text
+    assert "Düğüm ayrıntısı" in res.text
+    assert "Gösterim" in res.text
 
 
-def test_graph_data_endpoint():
+def test_graph_data_endpoint(monkeypatch):
+    # Söylem değişikliği yalnız ADR-010 kapısı açıkken grafa girer.
+    monkeypatch.setattr(shift_store, "PUBLISH_GATE_OPEN", True)
     mock_shifts = [
         {
             "id": 1,
@@ -74,7 +76,8 @@ def test_graph_data_endpoint():
 
         actor_node = next(n for n in nodes if n["id"] == "actor:Mehmet Şimşek")
         assert actor_node["type"] == "actor"
-        assert actor_node["color"] == DARK["color-chart-1"]
+        # Renk token adıyla gider; tuval temaya göre çözer.
+        assert actor_node["color"] == "var(--color-chart-1)"
 
 
 def test_graph_data_live_db_execution():

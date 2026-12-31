@@ -8,6 +8,7 @@ ilişkileri (`event_relations`, `stance_shifts`, `entities`) görselleştirir.
 
 from __future__ import annotations
 
+import urllib.parse
 from typing import Any
 
 from fastapi import APIRouter, Query
@@ -15,22 +16,37 @@ from fastapi.responses import HTMLResponse
 
 from politikdesk.db import connection
 from politikdesk.observability import get_logger
+from politikdesk.political_memory import shift_store
 from politikdesk.web.ui import (
     ACTIVITY_JS,
     action_attrs,
+    button,
     card,
-    icon,
+    cell,
+    esc,
     kpi,
     page,
     page_head,
+    table,
 )
 from politikdesk.web.ui import format as fmt
 from politikdesk.web.ui.components import relation_label
-from politikdesk.web.ui.tokens import DARK
 
 log = get_logger(__name__)
 
 router = APIRouter(tags=["web"])
+
+SHIFT_LABELS = {
+    "reversal": "Zıt beyan",
+    "broken_promise": "Tutulmayan vaat",
+    "numeric_divergence": "Sayısal sapma",
+    "policy_pivot": "Politika değişimi",
+}
+
+
+def _maybe_float(value: Any) -> float | None:
+    """Ölçülmemiş güven uydurulmaz; boş kalır."""
+    return None if value is None else float(value)
 
 
 def get_graph_data(
@@ -42,19 +58,27 @@ def get_graph_data(
     nodes_dict: dict[str, dict[str, Any]] = {}
     links: list[dict[str, Any]] = []
 
-    color_actor = DARK["color-chart-1"]
-    color_earlier = DARK["color-chart-2"]
-    color_later = DARK["color-chart-3"]
-    color_event = DARK["color-accent"]
-    color_contra = DARK["color-contra"]
-    color_strong = DARK["color-strong"]
-    color_muted = DARK["color-fg-muted"]
+    # Token ADI gider, değeri değil: tuval rengi çizerken çözer ve açık temada da
+    # doğru renk çıkar (koyu temanın hex'i gömülüydü).
+    color_actor = "var(--color-chart-1)"
+    color_earlier = "var(--color-chart-2)"
+    color_later = "var(--color-chart-3)"
+    color_event = "var(--color-accent)"
+    color_contra = "var(--color-contra)"
+    color_strong = "var(--color-strong)"
+    color_muted = "var(--color-fg-muted)"
 
-    shifts = []
-    relations = []
-    try:
-        with connection() as conn, conn.cursor() as cur:
-            # 1. Stance Shifts (Söylem Değişiklikleri & Zıtlıklar)
+    # ⛔ ADR-010 yayın kapısı burada da geçerlidir: graf tabloyu doğrudan okuyordu ve
+    # yayından çekilen isnatların açık kalmış eski kayıtlarını gösterebiliyordu.
+    want_shifts = shift_store.PUBLISH_GATE_OPEN and (
+        relation_type is None or relation_type in SHIFT_LABELS
+    )
+    want_relations = relation_type not in SHIFT_LABELS
+
+    shifts: list[dict[str, Any]] = []
+    relations: list[dict[str, Any]] = []
+    with connection() as conn, conn.cursor() as cur:
+        if want_shifts:
             cur.execute(
                 """
                 SELECT s.id, s.actor_name, s.shift_type, s.topic_or_metric,
@@ -62,156 +86,152 @@ def get_graph_data(
                        s.later_event_id, s.later_event_title,
                        s.time_span_days, s.confidence, s.status
                   FROM stance_shifts s
-                 WHERE s.status = 'open'
+                 WHERE s.status = 'open' AND (%s::text IS NULL OR s.shift_type = %s)
                  ORDER BY s.id DESC
                  LIMIT %s
                 """,
-                (limit_nodes,),
+                (relation_type, relation_type, limit_nodes),
             )
             shifts = [dict(r) for r in cur.fetchall()]
 
-            # 2. Event Relations (Updates, Contradicts, Same Thread)
-            rel_filter = ""
-            params: list[Any] = [limit_nodes]
-            if relation_type:
-                rel_filter = "WHERE er.relation = %s"
-                params = [relation_type, limit_nodes]
-
+        if want_relations:
             cur.execute(
-                f"""
-                SELECT er.from_event_id, er.to_event_id, er.relation,
+                """
+                SELECT er.from_event_id, er.to_event_id, er.relation, er.status,
                        er.similarity, e1.title AS from_title, e2.title AS to_title
                   FROM event_relations er
                   JOIN events e1 ON e1.id = er.from_event_id
                   JOIN events e2 ON e2.id = er.to_event_id
-                 {rel_filter}
+                 WHERE %s::text IS NULL OR er.relation = %s
                  ORDER BY er.from_event_id DESC
                  LIMIT %s
                 """,
-                params,
+                (relation_type, relation_type, limit_nodes),
             )
             relations = [dict(r) for r in cur.fetchall()]
 
-        for s in shifts:
-            actor_name = s["actor_name"]
-            actor_node_id = f"actor:{actor_name}"
-            if actor_node_id not in nodes_dict:
-                nodes_dict[actor_node_id] = {
-                    "id": actor_node_id,
-                    "label": actor_name,
-                    "type": "actor",
-                    "group": "Siyasi Aktör",
-                    "color": color_actor,
-                    "size": 16,
-                    "href": f"/memory?q={actor_name}",
-                }
+    for s in shifts:
+        actor_name = s["actor_name"]
+        actor_node_id = f"actor:{actor_name}"
+        if actor_node_id not in nodes_dict:
+            nodes_dict[actor_node_id] = {
+                "id": actor_node_id,
+                "label": actor_name,
+                "type": "actor",
+                "group": "Siyasi Aktör",
+                "color": color_actor,
+                "size": 16,
+                "href": f"/memory/{urllib.parse.quote(actor_name)}",
+            }
 
-            e1_id = f"event:{s['earlier_event_id']}"
-            e2_id = f"event:{s['later_event_id']}"
+        e1_id = f"event:{s['earlier_event_id']}"
+        e2_id = f"event:{s['later_event_id']}"
 
-            if e1_id not in nodes_dict:
-                nodes_dict[e1_id] = {
-                    "id": e1_id,
-                    "event_id": s["earlier_event_id"],
-                    "label": s["earlier_event_title"][:40] + ("…" if len(s["earlier_event_title"]) > 40 else ""),
-                    "full_title": s["earlier_event_title"],
-                    "type": "event",
-                    "group": "Geçmiş Beyan/Olay",
-                    "color": color_earlier,
-                    "size": 12,
-                    "href": f"/event/{s['earlier_event_id']}",
-                }
+        if e1_id not in nodes_dict:
+            nodes_dict[e1_id] = {
+                "id": e1_id,
+                "event_id": s["earlier_event_id"],
+                "label": s["earlier_event_title"][:40] + ("…" if len(s["earlier_event_title"]) > 40 else ""),
+                "full_title": s["earlier_event_title"],
+                "type": "event",
+                "group": "Geçmiş Beyan/Olay",
+                "color": color_earlier,
+                "size": 12,
+                "href": f"/event/{s['earlier_event_id']}",
+            }
 
-            if e2_id not in nodes_dict:
-                nodes_dict[e2_id] = {
-                    "id": e2_id,
-                    "event_id": s["later_event_id"],
-                    "label": s["later_event_title"][:40] + ("…" if len(s["later_event_title"]) > 40 else ""),
-                    "full_title": s["later_event_title"],
-                    "type": "event",
-                    "group": "Güncel İcraat/Beyan",
-                    "color": color_later,
-                    "size": 12,
-                    "href": f"/event/{s['later_event_id']}",
-                }
+        if e2_id not in nodes_dict:
+            nodes_dict[e2_id] = {
+                "id": e2_id,
+                "event_id": s["later_event_id"],
+                "label": s["later_event_title"][:40] + ("…" if len(s["later_event_title"]) > 40 else ""),
+                "full_title": s["later_event_title"],
+                "type": "event",
+                "group": "Güncel İcraat/Beyan",
+                "color": color_later,
+                "size": 12,
+                "href": f"/event/{s['later_event_id']}",
+            }
 
-            # Aktör -> Olay bağları
-            links.append({
-                "source": actor_node_id,
-                "target": e1_id,
-                "relation": "stated",
-                "label": "Geçmiş Beyan",
-                "color": color_muted,
-                "dashed": True,
-            })
-            links.append({
-                "source": actor_node_id,
-                "target": e2_id,
-                "relation": "stated",
-                "label": "Son Beyan",
-                "color": color_muted,
-                "dashed": True,
-            })
+        # Aktör -> Olay bağları
+        links.append({
+            "source": actor_node_id,
+            "target": e1_id,
+            "relation": "stated",
+            "label": "Geçmiş Beyan",
+            "color": color_muted,
+            "dashed": True,
+        })
+        links.append({
+            "source": actor_node_id,
+            "target": e2_id,
+            "relation": "stated",
+            "label": "Son Beyan",
+            "color": color_muted,
+            "dashed": True,
+        })
 
-            # Olay1 <-> Olay2 Zıtlık Bağı
-            shift_label = "U-Dönüşü" if s["shift_type"] == "reversal" else "Tutulmayan Vaat"
-            links.append({
-                "source": e1_id,
-                "target": e2_id,
-                "relation": s["shift_type"],
-                "label": f"{shift_label} ({s['time_span_days']} gün)",
-                "color": color_contra,
-                "dashed": False,
-                "confidence": float(s["confidence"] or 0.85),
-            })
+        # Olay1 <-> Olay2 Zıtlık Bağı
+        shift_label = SHIFT_LABELS.get(s["shift_type"], s["shift_type"])
+        links.append({
+            "source": e1_id,
+            "target": e2_id,
+            "relation": s["shift_type"],
+            "label": f"{shift_label} ({s['time_span_days']} gün)",
+            "color": color_contra,
+            "dashed": False,
+            "confidence": _maybe_float(s["confidence"]),
+        })
 
-        for r in relations:
-            e_from = f"event:{r['from_event_id']}"
-            e_to = f"event:{r['to_event_id']}"
+    for r in relations:
+        e_from = f"event:{r['from_event_id']}"
+        e_to = f"event:{r['to_event_id']}"
 
-            if e_from not in nodes_dict:
-                nodes_dict[e_from] = {
-                    "id": e_from,
-                    "event_id": r["from_event_id"],
-                    "label": r["from_title"][:38] + ("…" if len(r["from_title"]) > 38 else ""),
-                    "full_title": r["from_title"],
-                    "type": "event",
-                    "group": "Gelişme",
-                    "color": color_event,
-                    "size": 11,
-                    "href": f"/event/{r['from_event_id']}",
-                }
+        if e_from not in nodes_dict:
+            nodes_dict[e_from] = {
+                "id": e_from,
+                "event_id": r["from_event_id"],
+                "label": r["from_title"][:38] + ("…" if len(r["from_title"]) > 38 else ""),
+                "full_title": r["from_title"],
+                "type": "event",
+                "group": "Gelişme",
+                "color": color_event,
+                "size": 11,
+                "href": f"/event/{r['from_event_id']}",
+            }
 
-            if e_to not in nodes_dict:
-                nodes_dict[e_to] = {
-                    "id": e_to,
-                    "event_id": r["to_event_id"],
-                    "label": r["to_title"][:38] + ("…" if len(r["to_title"]) > 38 else ""),
-                    "full_title": r["to_title"],
-                    "type": "event",
-                    "group": "Gelişme",
-                    "color": color_event,
-                    "size": 11,
-                    "href": f"/event/{r['to_event_id']}",
-                }
+        if e_to not in nodes_dict:
+            nodes_dict[e_to] = {
+                "id": e_to,
+                "event_id": r["to_event_id"],
+                "label": r["to_title"][:38] + ("…" if len(r["to_title"]) > 38 else ""),
+                "full_title": r["to_title"],
+                "type": "event",
+                "group": "Gelişme",
+                "color": color_event,
+                "size": 11,
+                "href": f"/event/{r['to_event_id']}",
+            }
 
-            rel_color = color_event
-            if r["relation"] in ("contradicts", "fails"):
-                rel_color = color_contra
-            elif r["relation"] in ("fulfils", "supports"):
-                rel_color = color_strong
+        # "Aynı akış / güncelleme" olgudur; vaat ve çelişki ilişkisi doğrulanmadıysa olasıdır.
+        uncertain = r["relation"] in ("contradicts", "fails", "fulfils")
+        rel_color = color_event
+        if r["relation"] in ("contradicts", "fails"):
+            rel_color = color_contra
+        elif r["relation"] in ("fulfils", "supports"):
+            rel_color = color_strong
 
-            links.append({
-                "source": e_from,
-                "target": e_to,
-                "relation": r["relation"],
-                "label": relation_label(r["relation"]),
-                "color": rel_color,
-                "dashed": False,
-                "confidence": float(r["similarity"] or 0.75),
-            })
-    except Exception as exc:
-        log.warning("graph_data_db_failed", error=str(exc))
+        links.append({
+            "source": e_from,
+            "target": e_to,
+            "relation": r["relation"],
+            "label": relation_label(r["relation"])
+            + ("" if r.get("status") == "verified" or not uncertain else " (olası)"),
+            "color": rel_color,
+            "dashed": False,
+            "confidence": _maybe_float(r["similarity"]),
+            "status": r.get("status"),
+        })
 
     nodes_list = list(nodes_dict.values())
     return {
@@ -236,7 +256,6 @@ def graph_data_endpoint(
 
 _GRAPH_JS = """
 (function(){
-  var graphData = null;
   var canvas = document.getElementById('pd-graph-canvas');
   var ctx = canvas ? canvas.getContext('2d') : null;
   var width = 960;
@@ -251,7 +270,6 @@ _GRAPH_JS = """
   var simLinks = [];
 
   function initSimulation(data) {
-    graphData = data;
     var nodeMap = {};
     simNodes = data.nodes.map(function(n, i){
       var angle = (i / data.nodes.length) * 2 * Math.PI;
@@ -343,7 +361,7 @@ _GRAPH_JS = """
   }
 
   function render() {
-    if (!ctx) return;
+    if (!ctx || !simNodes.length) return;
     var fg = cssColor('var(--color-fg)');
     var fgMuted = cssColor('var(--color-fg-muted)');
     var halo = cssColor('var(--color-surface-sunken)');
@@ -402,107 +420,162 @@ _GRAPH_JS = """
     ctx.restore();
   }
 
+  // Tuval ekran pikselinde ölçülür: CSS ile ölçeklenen sabit 960×580 tuvalde
+  // tıklama başka düğüme düşüyor, yüksek çözünürlükte yazı bulanıyordu.
+  function resize() {
+    if (!canvas || !canvas.clientWidth) return;
+    var dpr = window.devicePixelRatio || 1;
+    var next = canvas.clientWidth;
+    var nextH = Math.round(Math.max(340, Math.min(580, next * 0.62)));
+    panX += (next - width) / 2;
+    panY += (nextH - height) / 2;
+    width = next;
+    height = nextH;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    canvas.style.height = height + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    render();
+  }
+
+  function zoomBy(factor, cx, cy) {
+    var next = Math.max(0.4, Math.min(3.0, scale * factor));
+    // İmlecin altındaki nokta yerinde kalır.
+    panX = cx - (cx - panX) * (next / scale);
+    panY = cy - (cy - panY) * (next / scale);
+    scale = next;
+    render();
+  }
+
+  function nodeAt(e) {
+    var rect = canvas.getBoundingClientRect();
+    var cx = (e.clientX - rect.left - panX) / scale;
+    var cy = (e.clientY - rect.top - panY) / scale;
+    for (var i = simNodes.length - 1; i >= 0; i--) {
+      var n = simNodes[i];
+      var dx = cx - n.x, dy = cy - n.y;
+      if (Math.sqrt(dx * dx + dy * dy) <= n.size + 6) return n;
+    }
+    return null;
+  }
+
   if (canvas) {
-    canvas.addEventListener('mousedown', function(e){
+    var moved = false;
+    canvas.addEventListener('pointerdown', function(e){
       isDragging = true;
+      moved = false;
       startX = e.clientX - panX;
       startY = e.clientY - panY;
+      canvas.setPointerCapture(e.pointerId);
     });
-
-    window.addEventListener('mousemove', function(e){
-      if (!isDragging) return;
-      panX = e.clientX - startX;
-      panY = e.clientY - startY;
+    canvas.addEventListener('pointermove', function(e){
+      if (!isDragging) { canvas.style.cursor = nodeAt(e) ? 'pointer' : 'grab'; return; }
+      var nx = e.clientX - startX, ny = e.clientY - startY;
+      if (Math.abs(nx - panX) + Math.abs(ny - panY) > 3) moved = true;
+      if (!moved) return;
+      panX = nx;
+      panY = ny;
       render();
     });
-
-    window.addEventListener('mouseup', function(){
+    canvas.addEventListener('pointerup', function(e){
       isDragging = false;
+      if (moved) return;
+      selectedNode = nodeAt(e);
+      updateInspector(selectedNode);
+      render();
     });
-
+    canvas.addEventListener('pointercancel', function(){ isDragging = false; });
+    // Düz tekerlek sayfayı kaydırır; yakınlaştırma Ctrl ile (harita alışkanlığı).
     canvas.addEventListener('wheel', function(e){
+      if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
-      var zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
-      scale = Math.max(0.4, Math.min(3.0, scale * zoomFactor));
-      render();
-    });
-
-    canvas.addEventListener('click', function(e){
       var rect = canvas.getBoundingClientRect();
-      var cx = (e.clientX - rect.left - panX) / scale;
-      var cy = (e.clientY - rect.top - panY) / scale;
-
-      var clicked = null;
-      for (var i = 0; i < simNodes.length; i++) {
-        var n = simNodes[i];
-        var dist = Math.sqrt((cx - n.x)*(cx - n.x) + (cy - n.y)*(cy - n.y));
-        if (dist <= n.size + 6) {
-          clicked = n;
-          break;
-        }
-      }
-      selectedNode = clicked;
-      updateInspector(clicked);
-      render();
-    });
+      zoomBy(e.deltaY < 0 ? 1.1 : 0.9, e.clientX - rect.left, e.clientY - rect.top);
+    }, {passive: false});
+    window.addEventListener('resize', resize);
+    new MutationObserver(render).observe(document.documentElement,
+      {attributes: true, attributeFilter: ['data-theme']});
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
   }
 
   function updateInspector(node) {
     var drawer = document.getElementById('node-inspector');
     if (!drawer) return;
+    function el(tag, cls, text) {
+      var out = document.createElement(tag);
+      if (cls) out.className = cls;
+      if (text) out.textContent = text;
+      return out;
+    }
     if (!node) {
-      drawer.innerHTML = '<p class="subtle" style="margin:0">İncelemek istediğiniz düğüme tıklayın.</p>';
+      drawer.replaceChildren(el('p', 'subtle', 'Ayrıntısını görmek için bir düğüm seçin.'));
       return;
     }
-    var html = '<div style="margin-bottom:var(--space-2)">' +
-      '<span class="badge">' + (node.group || node.type) + '</span></div>' +
-      '<h3 style="margin:0 0 var(--space-2);font-size:var(--text-md)">' + node.full_title + '</h3>' +
-      '<p class="subtle" style="margin:0 0 var(--space-4);font-size:var(--text-xs)">Kimlik: ' + node.id + '</p>';
-    if (node.href) {
-      html += '<a class="btn sm primary" href="' + node.href + '">Detayını Aç &rarr;</a>';
+    // Başlık dış kaynaklı haber metnidir; işaretleme olarak yazılmaz.
+    var parts = [el('span', 'badge neutral', node.group || ''), el('h3', 'inspector-title', node.full_title)];
+    var links = simLinks.filter(function(l){ return l.source === node || l.target === node; });
+    if (links.length) {
+      var list = el('ul', 'inspector-links');
+      links.slice(0, 8).forEach(function(l){
+        var other = l.source === node ? l.target : l.source;
+        list.appendChild(el('li', '', (l.label ? l.label + ': ' : '') + other.label));
+      });
+      parts.push(list);
     }
-    drawer.innerHTML = html;
+    if (node.href) {
+      var a = el('a', 'btn sm primary', node.type === 'actor' ? 'Profili aç' : 'Olayı aç');
+      a.href = node.href;
+      parts.push(a);
+    }
+    drawer.replaceChildren.apply(drawer, parts);
   }
 
-  window.pdResetGraph = function() {
+  window.pdAction('reset-graph', function() {
     scale = 1.0;
     panX = 0;
     panY = 0;
     selectedNode = null;
     updateInspector(null);
     render();
-  };
+  });
+  window.pdAction('zoom-graph', function(factor) { zoomBy(factor, width / 2, height / 2); });
 
-  window.pdFilterGraph = function(selectEl) {
-    var rel = selectEl.value;
-    var url = '/api/graph/data' + (rel ? '?relation=' + rel : '');
-    fetch(url).then(function(r){ return r.json(); }).then(function(data){
-      showGraph(data, rel);
-    });
-  };
+  function showMessage(text) {
+    var empty = document.getElementById('pd-graph-empty');
+    empty.hidden = !text;
+    empty.querySelector('[data-empty-msg]').textContent = text || '';
+    canvas.style.display = text ? 'none' : 'block';
+  }
 
-  window.pdAction('reset-graph', window.pdResetGraph);
-  window.pdAction('filter-graph', window.pdFilterGraph);
+  function load(rel) {
+    fetch('/api/graph/data' + (rel ? '?relation=' + encodeURIComponent(rel) : ''))
+      .then(function(r){ if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function(data){ showGraph(data, rel); })
+      .catch(function(){
+        showMessage('İlişki ağı okunamadı. Bağlantını kontrol edip sayfayı yenile.');
+      });
+  }
+
+  window.pdAction('filter-graph', function(selectEl) { load(selectEl.value); });
 
   // Boş ağda gri, sessiz bir tuval kullanıcıya hiçbir şey söylemiyordu: neden boş olduğu
   // ve ne zaman dolacağı yazılır. Filtreli görünümde boşluk başka bir anlam taşır.
   function showGraph(data, rel) {
-    var empty = document.getElementById('pd-graph-empty');
-    var none = !data || !data.nodes || data.nodes.length === 0;
-    if (empty) {
-      empty.hidden = !none;
-      var msg = empty.querySelector('[data-empty-msg]');
-      if (msg) msg.textContent = rel
-        ? 'Bu ilişki türünde henüz bağlantı yok. Filtreyi "Tüm İlişkiler" yapın.'
-        : 'Henüz ilişki kurulmadı. Siyasi hafıza adımı aktörleri, beyanları ve olayları bağladığında ağ burada görünür.';
+    if (!data.nodes.length) {
+      showMessage(rel
+        ? 'Bu ilişki türünde henüz bağlantı yok. Süzgeci "Tüm ilişkiler" yapın.'
+        : 'Henüz ilişki kurulmadı. Siyasi hafıza adımı olayları bağladığında ağ burada görünür.');
+      return;
     }
-    if (canvas) canvas.style.display = none ? 'none' : 'block';
-    if (!none) initSimulation(data);
+    showMessage('');
+    scale = 1.0; panX = 0; panY = 0; selectedNode = null;
+    updateInspector(null);
+    resize();
+    panX = 0; panY = 0;
+    initSimulation(data);
   }
 
-  fetch('/api/graph/data').then(function(r){ return r.json(); }).then(function(data){
-    showGraph(data, '');
-  });
+  load('');
 })();
 """
 
@@ -513,80 +586,137 @@ def graph_page() -> HTMLResponse:
     """Etkileşimli Siyasi İlişki ve İstihbarat Grafiği sayfası."""
     data = get_graph_data(limit_nodes=45)
     stats = data["stats"]
+    gate_open = shift_store.PUBLISH_GATE_OPEN
+    labels = {n["id"]: n for n in data["nodes"]}
+
+    def _option(key: str, label: str, *, disabled: bool = False) -> str:
+        return f'<option value="{esc(key)}"{" disabled" if disabled else ""}>{esc(label)}</option>'
+
+    options = _option("", "Tüm ilişkiler") + "".join(
+        _option(key, relation_label(key))
+        for key in ("same_thread", "updates", "precedes", "fulfils", "fails", "contradicts")
+    )
+    # Kapı kapalıyken seçenek durur ama seçilemez: özellik var, yayında değil.
+    options += "".join(
+        _option(key, label if gate_open else f"{label} (yayından çekildi)", disabled=not gate_open)
+        for key, label in SHIFT_LABELS.items()
+    )
+
+    # Tuval klavye ve ekran okuyucuya kapalıdır; aynı bağlar tablo olarak da verilir.
+    link_rows = [
+        "<tr>"
+        + cell(
+            f'<a class="plain" href="{esc(labels[k["source"]]["href"])}">'
+            f'{esc(labels[k["source"]].get("full_title") or labels[k["source"]]["label"])}</a>',
+            label="Başlangıç",
+        )
+        + cell(esc(k["label"]), label="İlişki")
+        + cell(
+            f'<a class="plain" href="{esc(labels[k["target"]]["href"])}">'
+            f'{esc(labels[k["target"]].get("full_title") or labels[k["target"]]["label"])}</a>',
+            label="Hedef",
+        )
+        + "</tr>"
+        for k in data["links"]
+    ]
+    links_card = (
+        card(
+            table((("Başlangıç", ""), ("İlişki", ""), ("Hedef", "")), link_rows),
+            title=f"Bağlantı listesi · {len(link_rows)}",
+        )
+        if link_rows
+        else ""
+    )
+
+    def _legend(color: str, text: str, *, line: bool = False) -> str:
+        cls = "legend-line" if line else "legend-dot"
+        return f'<li><span class="{cls}" style="background:var(--color-{color})"></span>{esc(text)}</li>'
+
+    legend = "".join(
+        (
+            _legend("accent", "Olay"),
+            *(
+                (
+                    _legend("chart-1", "Siyasi aktör"),
+                    _legend("chart-2", "Önceki beyanın olayı"),
+                    _legend("chart-3", "Sonraki beyanın olayı"),
+                )
+                if gate_open
+                else ()
+            ),
+            _legend("accent", "Aynı akış, güncelleme, öncesi", line=True),
+            _legend("strong", "Vaadi karşılıyor", line=True),
+            _legend("contra", "Çelişki ya da karşılamıyor", line=True),
+        )
+    )
 
     body = f"""
 {
         page_head(
-            "Siyasi İlişki ve İstihbarat Grafı",
-            lede="Aktörler, vaatler, Meclis oylamaları ve söylem zıtlıkları arasındaki deterministik bağlantı ağı.",
-            badges='<span class="badge ok">Canlı Ağ</span>',
-            actions=f'<button class="btn sm ghost" type="button"{action_attrs("reset-graph")}>'
-            f'{icon("refresh", 13)}<span>Merkeze Al</span></button>',
+            "İlişki grafı",
+            lede="Olaylar birbirine nasıl bağlanıyor? Bağlar kuralla kurulur; doğrulanmamış "
+            "vaat ve çelişki bağı “olası” diye yazılır.",
+            actions=button("Merkeze al", icon_name="refresh", action="reset-graph"),
         )
     }
 
 <div class="kpis" style="margin-bottom:var(--space-6)">
-  {kpi("Ağ Düğümleri", fmt.number(stats["node_count"]), unit="öğe", icon_name="grid")}
-  {kpi("İlişki Bağlantıları", fmt.number(stats["link_count"]), unit="bağ", icon_name="link")}
-  {kpi("Söylem Zıtlığı", fmt.number(stats["shift_count"]), unit="tespit", icon_name="warning")}
+  {kpi("Düğüm", fmt.number(stats["node_count"]), unit="öğe", icon_name="grid")}
+  {kpi("Bağlantı", fmt.number(stats["link_count"]), unit="bağ", icon_name="link", delta_note="en yeni 45 ilişki")}
+  {
+        kpi(
+            "Söylem değişikliği",
+            fmt.number(stats["shift_count"]) if gate_open else fmt.EMPTY,
+            icon_name="warning",
+            delta_note="" if gate_open else "yayın kapısı kapalı (ADR-010)",
+        )
+    }
 </div>
 
-<div class="split" style="grid-template-columns: 1fr 280px; gap: var(--space-4);">
+<div class="split">
   <div class="stack">
-    <div style="background:var(--color-bg);border:1px solid var(--color-border);border-radius:var(--radius-lg);overflow:hidden;position:relative">
-      <div style="position:absolute;top:12px;left:12px;z-index:5;display:flex;gap:8px;background:var(--color-surface);padding:6px 12px;border-radius:var(--radius-md);border:1px solid var(--color-border)">
-        <span class="subtle" style="font-size:var(--text-xs);align-self:center">Filtre:</span>
-        <select class="input sm" style="width:auto"{action_attrs("filter-graph", event="change")}>
-          <option value="">Tüm İlişkiler</option>
-          <option value="reversal">U-Dönüşü / Zıtlık</option>
-          <option value="broken_promise">Tutulmayan Vaat</option>
-          <option value="updates">Güncelleme / Takip</option>
-          <option value="same_thread">Aynı Gelişme Akışı</option>
+    <div class="graph-frame">
+      <div class="graph-tools">
+        <select class="feed-select" aria-label="İlişki türü"{action_attrs("filter-graph", event="change")}>
+          {options}
         </select>
+        <div class="row tight">
+          {button("", icon_name="minus", title="Uzaklaştır", small=True, action="zoom-graph", action_args=(0.8,))}
+          {button("", icon_name="plus", title="Yakınlaştır", small=True, action="zoom-graph", action_args=(1.25,))}
+        </div>
       </div>
-
-      <canvas id="pd-graph-canvas" width="960" height="580" style="display:block;width:100%;height:auto;cursor:grab;background:var(--color-surface-sunken)"></canvas>
-      <div id="pd-graph-empty" hidden style="padding:var(--space-8) var(--space-6);text-align:center;background:var(--color-surface-sunken)">
-        <p style="margin:0 0 var(--space-2);font-weight:var(--weight-semibold);color:var(--color-fg)">{icon("graph", 16)} İlişki ağı boş</p>
-        <p class="subtle" data-empty-msg style="margin:0 auto;max-width:52ch;font-size:var(--text-sm)"></p>
+      <canvas id="pd-graph-canvas" role="img"
+              aria-label="Olay ilişkileri ağı. Aynı bağlar aşağıdaki listede."></canvas>
+      <div id="pd-graph-empty" class="graph-empty" hidden>
+        <p><b>Gösterilecek bağ yok</b></p>
+        <p class="subtle" data-empty-msg role="status"></p>
       </div>
     </div>
-    <p class="subtle" style="margin:var(--space-2) 0 0;font-size:var(--text-xs)">
-      {icon("info", 12)} Sürükleyerek gezinebilir, tekerlek ile yakınlaştırabilir ve detayını görmek için düğümlere tıklayabilirsiniz.
+    <p class="subtle" style="margin:0;font-size:var(--text-xs)">
+      Sürükleyerek gezin, Ctrl ve tekerlekle ya da düğmelerle yakınlaştır, düğüme basarak ayrıntısını gör.
     </p>
   </div>
 
   <div class="stack">
     {
         card(
-            '<div id="node-inspector"><p class="subtle" style="margin:0">İncelemek istediğiniz düğüme tıklayın.</p></div>',
-            title="Düğüm Detayı",
-            actions='<span class="subtle" style="font-size:var(--text-xs)">canlı istihbarat</span>',
+            '<div id="node-inspector" aria-live="polite">'
+            '<p class="subtle" style="margin:0">Ayrıntısını görmek için bir düğüm seçin.</p></div>',
+            title="Düğüm ayrıntısı",
         )
     }
-
-    {
-        card(
-            '<ul style="margin:0;padding:0;list-style:none;font-size:var(--text-xs);line-height:1.8">'
-            '<li><span style="color:var(--color-chart-1)">●</span> <b>Mavi:</b> Siyasi Aktör (Bakan / Lider)</li>'
-            '<li><span style="color:var(--color-chart-2)">●</span> <b>Mor:</b> Geçmiş Beyan / Vaat</li>'
-            '<li><span style="color:var(--color-chart-3)">●</span> <b>Açık Mavi:</b> Güncel İcraat / Olay</li>'
-            '<li><span style="color:var(--color-contra)">─</span> <b>Kırmızı Çizgi:</b> Çelişki / U-Dönüşü</li>'
-            '<li><span style="color:var(--color-accent)">─</span> <b>Vurgu Çizgisi:</b> Gelişme / Takip</li>'
-            '</ul>',
-            title="Graf Lejantı",
-        )
-    }
+    {card(f'<ul class="legend">{legend}</ul>', title="Gösterim")}
   </div>
 </div>
+{f'<div style="margin-top:var(--space-6)">{links_card}</div>' if links_card else ""}
 """
 
     return HTMLResponse(
         page(
-            "İlişki Grafı",
+            "İlişki grafı",
             body,
             active="/graph",
-            crumbs=(("Çalışma Masası", None), ("İlişki Grafı", None)),
+            crumbs=(("Çalışma masası", None), ("İlişki grafı", None)),
             extra_js=ACTIVITY_JS + _GRAPH_JS,
         )
     )

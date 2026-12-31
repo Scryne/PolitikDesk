@@ -1,6 +1,6 @@
 """Editoryal Yayın ve Kanıt Arşivi Ekranı (Spec v3.4 §14.4).
 
-PolitikDesk üzerinden üretilen, düzenlenen ve yayınlanan
+PolitikDesk üzerinden üretilip kabul edilen
 tüm içeriklerin dayandığı kanıt bağlarını (`cited_claim_ids`),
 model sürümlerini ve denetim kütüğünü gösterir.
 """
@@ -15,6 +15,9 @@ from politikdesk.users import current_user_id, touch_last_seen
 from politikdesk.web.ui import (
     ACTIVITY_JS,
     action_attrs,
+    button,
+    card,
+    empty_state,
     esc,
     icon,
     kpi,
@@ -35,11 +38,11 @@ _ARCHIVE_JS = """
   function applyFilters() {
     var cards = document.querySelectorAll('#archive-list [data-angle]');
     var visible = 0;
-    var q = currentQuery.toLowerCase().trim();
+    var q = window.pdFold(currentQuery);
 
     cards.forEach(function(c) {
       var angle = c.dataset.angle;
-      var text = (c.dataset.search || '').toLowerCase();
+      var text = window.pdFold(c.dataset.search);
       var matchesAngle = (currentAngle === 'all') || (currentAngle === angle);
       var matchesText = !q || text.indexOf(q) !== -1;
 
@@ -102,6 +105,7 @@ def archive_page() -> HTMLResponse:
 
 
     total_records = len(records)
+    edited_count = sum(1 for r in records if r.get("user_action") == "edited")
     grounded_count = sum(1 for r in records if r.get("is_grounded"))
     # Hiç metin yokken oran ÖLÇÜLEMEZ: %100 göstermek olmayan bir başarıyı iddia ederdi.
     # Bu depodaki ilke: ölçülemeyen değer sıfır ya da tam değil, boştur (—).
@@ -116,10 +120,10 @@ def archive_page() -> HTMLResponse:
 
     kpis_html = f"""
     <div class="kpis" style="margin-bottom:var(--space-6)">
-      {kpi("Yayınlanan İçerik", fmt.number(total_records), unit="metin", icon_name="archive")}
+      {kpi("Kabul edilen metin", fmt.number(total_records), unit="metin", icon_name="archive")}
       {kpi("Kanıta bağlı metin", grounded_label, unit="oran", icon_name="check")}
       {kpi("Ortalama dayanak", fmt.EMPTY if avg_claims is None else fmt.number(avg_claims, 1), unit="iddia / metin", icon_name="shield")}
-      {kpi("Editoryal Süreç", fmt.number(total_records), unit="kayıt", icon_name="edit")}
+      {kpi("Düzenlenerek kabul", fmt.number(edited_count), unit="metin", icon_name="edit")}
     </div>
     """
 
@@ -153,8 +157,10 @@ def archive_page() -> HTMLResponse:
         event_id = r.get("event_id")
 
 
-        search_blob = f"{title_esc} {body_esc} {angle_raw} {action_esc}".replace(
-            '"', "&quot;"
+        # Kaçış tek yerde, öznitelik yazılırken yapılır.
+        search_blob = (
+            f"{r.get('event_title') or ''} {body_text} {_angle_label(angle_raw)} "
+            f"{_ACTION_LABELS.get(action_raw, action_raw)}"
         )
 
         card_body = f"""
@@ -166,7 +172,7 @@ def archive_page() -> HTMLResponse:
               {grounded_badge}
             </div>
             <div class="row tight">
-              <button class="btn sm ghost" type="button"{action_attrs("copy", body_text, "Yayınlanan metin")}>
+              <button class="btn sm ghost" type="button"{action_attrs("copy", body_text, "Metin")}>
                 {icon("copy", 13)}<span>Kopyala</span>
               </button>
               <a class="btn sm ghost" href="/event/{event_id}">
@@ -195,6 +201,17 @@ def archive_page() -> HTMLResponse:
             + "</div>"
         )
 
+    # PolitikDesk X'e göndermez; "yayınlandı" bilgisini yalnız kullanıcı bilir.
+    empty_html = card(
+        empty_state(
+            "Arşiv henüz boş",
+            "Bir taslağı kabul ettiğinde ya da düzenleyip kaydettiğinde metin, dayandığı "
+            "iddialarla birlikte buraya düşer.",
+            action=button("Gündemden bir olay seç", href="/feed", variant="primary"),
+            icon_name="archive",
+        )
+    )
+
     tabs_items = [('Tümü', 'all')] + [(_angle_label(a), a) for a in sorted(angles_present)]
     filter_tabs_html = '<div id="archive-tabs" class="segment">' + "".join(
         f'<button type="button"{" aria-current=\"true\"" if key == "all" else ""}'
@@ -205,18 +222,18 @@ def archive_page() -> HTMLResponse:
     body = f"""
     {page_head(
         "Editoryal Yayın ve Kanıt Arşivi",
-        lede="Yayınlanan her metnin zaman damgası, model sürümü ve dayandığı birincil kanıt kütüğü.",
+        lede="Kabul ettiğin her metin: ne zaman, hangi açıyla ve hangi iddialara dayanarak yazıldı.",
         actions=search_input("archive-search", "Arşivde veya metinde ara…", action="search-archive"),
     )}
 
     {kpis_html}
 
-    <div style="margin-bottom:var(--space-4)">
+    <div style="margin-bottom:var(--space-4)"{"" if records else " hidden"}>
       {filter_tabs_html}
     </div>
 
     <div id="archive-list" class="stack" style="gap:var(--space-4)">
-      {''.join(cards_html)}
+      {''.join(cards_html) or empty_html}
     </div>
     <div id="archive-filter-empty" style="display:none;padding:var(--space-12);text-align:center">
       <p class="subtle">Arama ve filtre kriterinize uyan arşiv kaydı bulunamadı.</p>

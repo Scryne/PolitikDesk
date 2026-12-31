@@ -779,6 +779,41 @@ input[type=checkbox],input[type=radio]{{
   opacity:0;transform:translateY(12px);transition:all var(--dur-pop) var(--ease-spring);
   pointer-events:none;
 }}
+/* ─── gündem: devamı ─── */
+.feed-more{{display:flex;flex-direction:column;align-items:center;gap:var(--space-3);
+  padding:var(--space-6) 0}}
+.feed-more p{{margin:0;font-size:var(--text-xs)}}
+
+/* ─── ilişki grafı ─── */
+.graph-frame{{border:1px solid var(--color-border);border-radius:var(--radius-lg);
+  overflow:hidden;background:var(--color-surface-sunken)}}
+.graph-frame canvas{{display:block;width:100%;height:340px;cursor:grab;touch-action:pan-y}}
+.graph-tools{{display:flex;justify-content:space-between;align-items:center;
+  gap:var(--space-3);padding:var(--space-2) var(--space-3);
+  background:var(--color-surface);border-bottom:1px solid var(--color-border)}}
+.graph-tools select{{width:auto;max-width:240px}}
+.graph-empty{{padding:var(--space-12) var(--space-6);text-align:center}}
+.graph-empty p{{margin:0 auto var(--space-2);max-width:52ch;font-size:var(--text-sm)}}
+.inspector-title{{margin:var(--space-3) 0;font-size:var(--text-base)}}
+.inspector-links{{margin:0 0 var(--space-4);padding-left:18px;
+  font-size:var(--text-xs);color:var(--color-fg-muted)}}
+.legend{{margin:0;padding:0;list-style:none;display:grid;gap:var(--space-2);
+  font-size:var(--text-xs);color:var(--color-fg-muted)}}
+.legend li{{display:flex;align-items:center;gap:var(--space-2)}}
+.legend-dot{{width:10px;height:10px;border-radius:50%;flex:none}}
+.legend-line{{width:16px;height:2px;flex:none}}
+
+/* ─── soru penceresi (onay, kısa not) ─── */
+.ask{{border:1px solid var(--color-border-strong);border-radius:var(--radius-xl);
+  background:var(--color-overlay);color:var(--color-fg);padding:var(--space-6);
+  width:min(440px,calc(100vw - 32px));box-shadow:var(--shadow-lg)}}
+.ask::backdrop{{background:rgba(0,0,0,.5)}}
+.ask h2{{margin:0 0 var(--space-2)}}
+.ask p{{margin:0 0 var(--space-4);font-size:var(--text-sm)}}
+.ask textarea{{min-height:88px}}
+.ask .btn-row{{justify-content:flex-end;margin-top:var(--space-6)}}
+.field[hidden]{{display:none}}
+
 .toast.show{{opacity:1;transform:translateY(0);pointer-events:auto}}
 
 .diff-del{{background:var(--color-contra-subtle);color:var(--color-contra);text-decoration:line-through;padding:1px 4px;border-radius:2px}}

@@ -628,41 +628,44 @@ async function pdGenerate(angle){
   // Yükleniyor (Bölüm 10.3): skeleton, spinner değil. LLM çağrısı saniyeler
   // sürer — burada gerçekten gösterilmesi gereken bir durum var.
   out.innerHTML = PD_SKELETON;
+  function fail(text){
+    var box = document.createElement('div');
+    box.className = 'notice bad';
+    box.setAttribute('role', 'alert');
+    var p = document.createElement('p');
+    p.textContent = text;
+    box.appendChild(p);
+    out.replaceChildren(box);
+  }
   try {
     var r = await fetch('/api/events/' + pdEventId() + '/drafts', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({angle: angle})
     });
-    var data = await r.json();
-    if (r.status === 409) {
-      out.innerHTML = '<div class="notice bad"><div><p>' +
-        (data.detail && data.detail.message ? data.detail.message : data.detail) +
-        '</p></div></div>';
-      return;
-    }
     if (!r.ok) {
-      out.innerHTML = '<div class="notice bad"><div><p>Taslak üretilemedi. ' +
-        'Model yanıt vermedi veya günlük bütçe doldu — birkaç dakika sonra ' +
-        'tekrar dene.</p></div></div>';
+      fail('Taslak üretilemedi. ' + await window.pdReason(r,
+        'Sunucu yanıt vermedi; birkaç dakika sonra tekrar dene.'));
       return;
     }
-    location.href = '/draft/' + data.draft_id;
+    location.href = '/draft/' + (await r.json()).draft_id;
   } catch (e) {
-    out.innerHTML = '<div class="notice bad"><div><p>Sunucuya ulaşılamadı. ' +
-      'Bağlantını kontrol edip tekrar dene.</p></div></div>';
+    fail('Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene.');
   }
 }
 
-async function pdFlag(){
-  var note = prompt('Ne yanlış? (isteğe bağlı)');
-  if (note === null) return;
-  var r = await fetch('/api/events/' + pdEventId() + '/feedback', {
-    method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({note: note})
+async function pdFlag(btn){
+  var note = await window.pdAsk({
+    title: 'Bu olayda ne yanlış?',
+    text: 'Olay insan denetimi kuyruğuna düşer; notun kararı verirken görünür.',
+    label: 'Not (isteğe bağlı)',
+    ok: 'İşaretle'
   });
-  alert(r.ok ? 'İşaretlendi. Olay denetim kuyruğuna alındı.'
-             : 'Kaydedilemedi. Bağlantını kontrol edip tekrar dene.');
-  if (r.ok) location.reload();
+  if (note === null) return;
+  var r = await window.pdPost(btn, '/api/events/' + pdEventId() + '/feedback',
+                              'İşaret kaydedilemedi.', {note: note});
+  if (!r) return;
+  window.pdToast('İşaretlendi. Olay denetim kuyruğunda.');
+  setTimeout(function(){ location.reload(); }, 900);
 }
 
 // time-to-understanding: "Anladım" tıklamasına kadar geçen süre (F3-19)

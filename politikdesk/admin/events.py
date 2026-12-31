@@ -173,20 +173,13 @@ async function pdDecide(id, decision, btn) {
   // devre dışı olur. Aynı karara iki kez basılmasını da bu engelliyor.
   var row = btn.closest('tr');
   row.querySelectorAll('button').forEach(function(b){ b.disabled = true; });
-  try {
-    var r = await fetch('/admin/review/' + id, {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({decision: decision})
-    });
-    if (!r.ok) throw new Error(await r.text());
-    location.reload();
-  } catch (e) {
-    row.querySelectorAll('button').forEach(function(b){ b.disabled = false; });
-    window.pdToast('Karar kaydedilemedi: ' + e.message);
-  }
+  var r = await window.pdPost(btn, '/admin/review/' + id, 'Karar kaydedilemedi.',
+                              {decision: decision});
+  if (r) { location.reload(); return; }
+  row.querySelectorAll('button').forEach(function(b){ b.disabled = false; });
 }
 
-async function pdMerge() {
+async function pdMerge(btn) {
   var src = document.getElementById('src').value;
   var tgt = document.getElementById('tgt').value;
   var note = document.getElementById('merge-status');
@@ -194,20 +187,23 @@ async function pdMerge() {
     note.textContent = 'İki olay kimliği de gerekli.';
     return;
   }
+  if (src === tgt) {
+    note.textContent = 'Kaynak ve hedef aynı olay olamaz.';
+    return;
+  }
   note.textContent = 'Birleştiriliyor…';
+  btn.disabled = true;
   try {
     var r = await fetch('/admin/events/merge', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({source_event_id: +src, target_event_id: +tgt})
     });
-    if (!r.ok) {
-      var body = await r.json().catch(function(){ return null; });
-      throw new Error(body && body.detail ? body.detail : 'Birleştirilemedi.');
-    }
-    location.reload();
+    if (r.ok) { location.reload(); return; }
+    note.textContent = 'Birleştirilemedi. ' + await window.pdReason(r, '');
   } catch (e) {
-    note.textContent = e.message;
+    note.textContent = 'Sunucuya ulaşılamadı. Bağlantını kontrol et.';
   }
+  btn.disabled = false;
 }
 window.pdAction('decide', pdDecide);
 window.pdAction('merge', pdMerge);
@@ -232,6 +228,10 @@ def _reason_of(row: dict[str, Any]) -> str:
     (`low_confidence`, `entity_mismatch`) tanıdığı için ekrana ham kod düşüyordu
     (2026-11-13 denetimi). Eşik parantezi bilgi taşır, korunur.
     """
+    if row.get("open_flags"):
+        # Kullanıcının itirazı kümeleme gerekçesinden önce gelir.
+        note = row.get("flag_note")
+        return _REASON_LABELS["user_flag"] + (f": “{note}”" if note else "")
     payload = row.get("flag_payload") or {}
     raw = str(payload.get("reason", ""))
     if raw.startswith("similarity_between_thresholds"):
@@ -284,7 +284,8 @@ def review_dashboard() -> str:
                 label="Olay",
             )
             + cell(
-                f'<a class="plain" href="/event/{r["id"]}">{esc((r["title"] or "")[:110])}</a>',
+                f'<a class="plain" href="/event/{r["id"]}">'
+                f'{esc(fmt.shorten(r["title"] or "", 110))}</a>',
                 label="Başlık",
             )
             + cell(esc(fmt.number(r["article_count"])), label="Makale", cls="num")
@@ -356,11 +357,11 @@ def review_dashboard() -> str:
         + '<div class="row" style="margin-top:var(--space-4);'
         'align-items:flex-end">' + '<div class="field" style="max-width:120px">'
         '<label for="src">Kaynak olay</label>'
-        '<input type="number" id="src" placeholder="örn. 412"></div>'
+        '<input type="number" min="1" id="src" placeholder="örn. 412"></div>'
         + '<span class="subtle" style="padding-bottom:10px">→</span>'
         + '<div class="field" style="max-width:120px">'
         '<label for="tgt">Hedef olay</label>'
-        '<input type="number" id="tgt" placeholder="örn. 398"></div>'
+        '<input type="number" min="1" id="tgt" placeholder="örn. 398"></div>'
         + button("Birleştir", variant="primary", icon_name="review", action="merge")
         + '<span id="merge-status" class="subtle" aria-live="polite" '
         'style="font-size:var(--text-xs);padding-bottom:10px"></span>' + "</div>",

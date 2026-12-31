@@ -1,6 +1,5 @@
-"""Gündem V2 — Live Intelligence Feed & X Yayın Merkezi (Faz 21 · Spec §14.1).
+"""Gündem masası: olay akışı ve X taslakları (Faz 21 · Spec §14.1).
 
-Gündem V2 Özellikleri:
   * Sıralama Modları: Önemli (Salience), En Yeni (Newest), Son Güncellenen (Updated)
   * Canlı Gelişmeler Bildirimi: "↓ X Yeni Gelişme" banner'ı (scroll kayması yapmaz)
   * Çok Boyutlu Filtreleme: Kategori, Bölge, Zaman, Kaynak, Durum
@@ -42,6 +41,7 @@ from politikdesk.web.ui import (
     segment,
 )
 from politikdesk.web.ui import format as fmt
+from politikdesk.web.ui.components import script_json
 
 log = get_logger(__name__)
 
@@ -234,7 +234,7 @@ def _tweet_module(row: dict[str, Any]) -> str:
           </div>
           <textarea class="feed-tweet-textarea" readonly{action_attrs("select-all")} aria-label="X Tweet Taslağı">{esc(body_text)}</textarea>
           <div class="row" style="justify-content:space-between;align-items:center;margin-top:var(--space-2);font-size:var(--text-xs)">
-            <span class="subtle mono">Doğrulanmış kanıt kütüğüne bağlı</span>
+            <span class="subtle">Her cümle bir iddiaya bağlı; doğruluk hükmü değildir</span>
             <div class="row tight">
               <a href="/draft/{draft_id}" class="subtle plain" style="font-size:var(--text-xs)">{icon("edit", 11)}Stüdyoda Düzenle &rarr;</a>
             </div>
@@ -274,7 +274,7 @@ def _tweet_module(row: dict[str, Any]) -> str:
 
 
 def _card(row: dict[str, Any]) -> str:
-    """Gündem V2 Canlı İstihbarat Kartı."""
+    """Gündem kartı."""
     ready = _is_ready(row)
     has_draft = bool(row.get("latest_draft"))
 
@@ -327,7 +327,7 @@ def _card(row: dict[str, Any]) -> str:
     </a>
   </div>"""
 
-    search_blob = f"{row['title']} {_evidence_line(row)} {cat_label} {reg_label} {row['status']}".replace('"', "&quot;")
+    search_blob = f"{row['title']} {_evidence_line(row)} {cat_label} {reg_label}"
     return (
         f'<div data-event-id="{row["id"]}" data-search="{esc(search_blob)}">'
         + ruled(_evidence_tone(row), f'<article class="card feed-card" id="event-card-{row["id"]}">{body}</article>', cls="feed-card-wrap")
@@ -371,8 +371,15 @@ def _strip(summary: dict[str, Any]) -> str:
     )
 
 
-def _cards_html(rows: list[dict[str, Any]], selected_filter: str) -> str:
+def _cards_html(
+    rows: list[dict[str, Any]], selected_filter: str, *, narrowed: bool = False
+) -> str:
     """Kart listesi."""
+    if not rows and narrowed:
+        # Süzgeç boşluğu "hiç olay yok" değildir; kullanıcıyı terminale göndermez.
+        return filtered_empty_state(
+            "Seçtiğin kategori, bölge, zaman, kaynak ya da aramaya uyan olay yok.", "/feed"
+        )
     if not rows:
         from politikdesk.web.ui import empty_state
 
@@ -397,9 +404,9 @@ def _cards_html(rows: list[dict[str, Any]], selected_filter: str) -> str:
 
 _SHORTCUTS_MODAL = f"""
 <div id="shortcuts-modal" class="shortcuts-backdrop"{action_attrs("shortcuts-backdrop")}>
-  <div class="shortcuts-modal">
+  <div class="shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
     <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:var(--space-4)">
-      <h2 class="h3" style="margin:0;font-size:var(--text-lg)">Klavye kısayolları</h2>
+      <h2 class="h3" id="shortcuts-title" style="margin:0;font-size:var(--text-lg)">Klavye kısayolları</h2>
       <button class="btn sm ghost icon" type="button" title="Kapat" aria-label="Kapat"
               {action_attrs("toggle-shortcuts")}>{icon("close", 14)}</button>
     </div>
@@ -407,6 +414,10 @@ _SHORTCUTS_MODAL = f"""
   </div>
 </div>
 """
+
+
+def _is_narrowed(cat: str, reg: str, time_range: str, source: int | None, q: str | None) -> bool:
+    return bool(source or (q and q.strip())) or (cat, reg, time_range) != ("all", "all", "all")
 
 
 def _build_feed_url(
@@ -540,13 +551,13 @@ def _discovery_bar(
     <div class="feed-discovery-bar">
       <div class="feed-discovery-section">
         <span class="feed-discovery-label">{icon("grid", 11)}Kategori</span>
-        <div class="feed-chip-group" role="tablist" aria-label="Kategori Keşfi">
+        <div class="feed-chip-group" role="group" aria-label="Kategori">
           {''.join(cat_chips)}
         </div>
       </div>
       <div class="feed-discovery-section">
         <span class="feed-discovery-label">{icon("filter", 11)}Bölge</span>
-        <div class="feed-chip-group" role="tablist" aria-label="Bölge Keşfi">
+        <div class="feed-chip-group" role="group" aria-label="Bölge">
           {''.join(reg_chips)}
         </div>
       </div>
@@ -652,12 +663,28 @@ def feed_page(
         + button("Yenile", icon_name="refresh", action="refresh")
     )
 
-    top_timestamp = (
-        rows[0]["last_update_at"].isoformat()
-        if rows and "last_update_at" in rows[0] and hasattr(rows[0]["last_update_at"], "isoformat")
-        else datetime.now(UTC).isoformat()
-    )
+    # "Yeni" sayımı sayfanın üretildiği andan başlar. İlk kartın saati kullanılınca önem
+    # sıralamasında zaten ekranda duran kartlar "yeni gelişme" diye sayılıyordu.
+    server_now = datetime.now(UTC).isoformat()
 
+    narrowed = _is_narrowed(selected_cat, selected_reg, selected_range, source, q)
+    more_html = ""
+    if len(rows) >= limit and limit < 200:
+        more_url = _build_feed_url(
+            sort=selected_sort,
+            f=selected_f,
+            category=selected_cat,
+            region=selected_reg,
+            range_=selected_range,
+            source=source,
+            q=q,
+            limit=min(limit + 40, 200),
+        )
+        more_html = (
+            '<div class="feed-more">'
+            f'<p class="subtle">Sayılar ve süzgeçler ilk {limit} olayı kapsar.</p>'
+            f'{button("Daha fazla göster", href=more_url)}</div>'
+        )
     active_tray_html = _active_filters_tray(
         selected_sort=selected_sort,
         selected_f=selected_f,
@@ -694,7 +721,7 @@ def feed_page(
   <!-- Gündem Toolbar -->
   <div class="feed-toolbar">
     <div class="feed-toolbar-row">
-      <div class="feed-sort-group" role="tablist" aria-label="Sıralama Modu">
+      <div class="feed-sort-group" role="group" aria-label="Sıralama">
         {sort_buttons_html}
       </div>
       <div class="row tight" style="align-items:center">
@@ -713,11 +740,11 @@ def feed_page(
         </span>
 
         <!-- Kategori ve bölge yukarıdaki çiplerde; ikinci kez açılır menüyle sunulmaz. -->
-        <select id="filter-range" class="feed-select" aria-label="Zaman Aralığı" {action_attrs("apply-filters")}>
+        <select id="filter-range" class="feed-select" aria-label="Zaman aralığı"{action_attrs("apply-filters", event="change")}>
           {time_options}
         </select>
 
-        <select id="filter-source" class="feed-select" aria-label="Haber Kaynağı" {action_attrs("apply-filters")}>
+        <select id="filter-source" class="feed-select" aria-label="Haber kaynağı"{action_attrs("apply-filters", event="change")}>
           {src_options}
         </select>
       </div>
@@ -725,7 +752,7 @@ def feed_page(
       <span class="subtle row tight" style="font-size:var(--text-xs)"
             id="pd-refreshed" aria-live="polite">
         <span class="pulse-dot"></span>
-        <span>{esc(fmt.plural_count(REFRESH_SECONDS, "saniyede"))} bir sessizce yenilenir</span>
+        <span>Yeni gelişme {esc(fmt.plural_count(REFRESH_SECONDS, "saniyede"))} bir denetlenir</span>
       </span>
     </div>
   </div>
@@ -738,7 +765,8 @@ def feed_page(
     <span id="feed-new-banner-text">↓ Yeni gelişmeler var</span>
   </button>
 
-  <div id="cards" class="stack-sm">{_cards_html(rows, selected_f)}</div>
+  <div id="cards" class="stack-sm">{_cards_html(rows, selected_f, narrowed=narrowed)}</div>
+  {more_html}
   <div id="feed-search-empty" style="display:none;padding:var(--space-12);text-align:center">
     <p class="subtle">Arama ve filtre kriterinize uygun canlı gündem maddesi bulunamadı.</p>
   </div>
@@ -759,7 +787,8 @@ var PD_REG = '{selected_reg}';
 var PD_RANGE = '{selected_range}';
 var PD_SOURCE = '{source or ""}';
 var PD_QUERY = '{current_query_encoded}';
-var PD_TOP_TS = '{top_timestamp}';
+var PD_TOP_TS = '{server_now}';
+var PD_ANGLES = {script_json({k: v[0] for k, v in ANGLES.items()})};
 
 var selectedIndex = -1;
 var isCompact = false;
@@ -799,9 +828,23 @@ window.pdToggleView = function() {{
   }}
 }};
 
+var shortcutsOpener = null;
+document.addEventListener('keydown', function(e) {{
+  var modal = document.getElementById('shortcuts-modal');
+  if (!modal || !modal.classList.contains('open')) return;
+  if (e.key === 'Escape') window.pdToggleShortcuts();
+  if (e.key === 'Tab') e.preventDefault();  // pencerede tek düğme var
+}});
 window.pdToggleShortcuts = function() {{
   var modal = document.getElementById('shortcuts-modal');
-  if (modal) modal.classList.toggle('open');
+  if (!modal) return;
+  if (modal.classList.toggle('open')) {{
+    shortcutsOpener = document.activeElement;
+    modal.querySelector('button').focus();
+  }} else if (shortcutsOpener) {{
+    shortcutsOpener.focus();
+    shortcutsOpener = null;
+  }}
 }};
 
 window.pdApplyFilters = function() {{
@@ -830,11 +873,11 @@ window.pdApplyFilters = function() {{
 }};
 
 window.pdSearchFeed = function(el) {{
-  var val = (el.value || '').toLowerCase().trim();
+  var val = window.pdFold(el.value);
   var cards = document.querySelectorAll('#cards [data-search]');
   var visible = 0;
   cards.forEach(function(c) {{
-    var text = (c.dataset.search || '').toLowerCase();
+    var text = window.pdFold(c.dataset.search);
     if (!val || text.indexOf(val) !== -1) {{
       c.style.display = '';
       visible++;
@@ -864,7 +907,7 @@ window.pdQuickDraft = async function(eventId, angle, btn) {{
   var origText = btn.textContent;
   btn.disabled = true;
   btn.textContent = 'Hazırlanıyor…';
-  window.pdToast('Doğrulanmış kanıtlarla X tweeti üretiliyor…');
+  window.pdToast('Olayın kanıt setinden X tweeti üretiliyor…');
 
   try {{
     var r = await fetch('/api/events/' + eventId + '/drafts', {{
@@ -872,11 +915,14 @@ window.pdQuickDraft = async function(eventId, angle, btn) {{
       headers: {{'Content-Type': 'application/json'}},
       body: JSON.stringify({{angle: angle}})
     }});
-    if (!r.ok) {{
-      var err = await r.json().catch(function(){{ return null; }});
-      throw new Error(err && err.detail ? (err.detail.message || err.detail) : 'Üretilemedi');
-    }}
+    if (!r.ok) throw new Error(await window.pdReason(r, 'Biraz sonra tekrar dene.'));
     var data = await r.json();
+    if (data.is_grounded === false || (data.check && data.check.is_blocking)) {{
+      // Kapıdan geçmeyen metne paylaşım düğmesi çizilmez; düzeltme stüdyoda.
+      window.pdToast('Taslak kanıt denetiminden geçmedi, stüdyoda açılıyor.');
+      setTimeout(function(){{ location.href = '/draft/' + encodeURIComponent(data.draft_id); }}, 1200);
+      return;
+    }}
     var draftId = data.draft_id;
     var body = data.body || '';
     var encTweet = encodeURIComponent(body);
@@ -901,7 +947,7 @@ window.pdQuickDraft = async function(eventId, angle, btn) {{
     var angleEl = document.createElement('span');
     angleEl.className = 'subtle';
     angleEl.style.fontSize = 'var(--text-xs)';
-    angleEl.textContent = 'Açı: ' + angle;
+    angleEl.textContent = 'Açı: ' + (PD_ANGLES[angle] || angle);
 
     var pill = document.createElement('span');
     pill.className = isThread ? 'badge neutral' : 'badge strong';
@@ -947,8 +993,8 @@ window.pdQuickDraft = async function(eventId, angle, btn) {{
     foot.className = 'row';
     foot.style.cssText = 'justify-content:space-between;align-items:center;margin-top:var(--space-2);font-size:var(--text-xs)';
     var footNote = document.createElement('span');
-    footNote.className = 'subtle mono';
-    footNote.textContent = 'Doğrulanmış kanıt kütüğüne bağlı';
+    footNote.className = 'subtle';
+    footNote.textContent = 'Her cümle bir iddiaya bağlı; doğruluk hükmü değildir';
     var studioLink = document.createElement('a');
     studioLink.href = '/draft/' + encodeURIComponent(draftId);
     studioLink.className = 'subtle plain';
@@ -962,7 +1008,7 @@ window.pdQuickDraft = async function(eventId, angle, btn) {{
   }} catch(e) {{
     btn.disabled = false;
     btn.textContent = origText;
-    window.pdToast('Tweet hazırlanamadı: ' + e.message);
+    window.pdToast('Tweet hazırlanamadı. ' + e.message);
   }}
 }};
 
@@ -983,7 +1029,7 @@ async function pdCheckNew() {{
     var bannerText = document.getElementById('feed-new-banner-text');
     if (banner && bannerText) {{
       if (data.new_count > 0) {{
-        bannerText.textContent = '↓ ' + data.new_count + ' YENİ GELİŞME (Görmek için tıklayın)';
+        bannerText.textContent = '↓ ' + data.new_count + ' yeni gelişme, görmek için bas';
         banner.style.display = 'flex';
       }} else {{
         banner.style.display = 'none';
@@ -1031,7 +1077,8 @@ async function pdRefresh(highlightNew) {{
       }});
     }}
 
-    PD_TOP_TS = new Date().toISOString();
+    // Sunucunun saati: istemci saati ileri olan makinede yeni olay hiç görünmezdi.
+    PD_TOP_TS = r.headers.get('X-PD-Now') || PD_TOP_TS;
     var banner = document.getElementById('feed-new-banner');
     if (banner) banner.style.display = 'none';
     note.innerHTML = '<span class="pulse-dot"></span><span>' + new Date().toLocaleTimeString('tr-TR') + ' güncellendi</span>';
@@ -1087,7 +1134,7 @@ window.pdKey('copy-selected', function(){{
   var card = pdSelected();
   if (!card) return;
   var tweetArea = card.querySelector('.feed-tweet-textarea');
-  var titleLink = card.querySelector('h3 a');
+  var titleLink = card.querySelector('.h3 a');
   if (tweetArea && tweetArea.value) {{
     window.pdCopy(tweetArea.value, 'X Tweeti');
   }} else if (titleLink) {{
@@ -1098,7 +1145,7 @@ window.pdKey('copy-selected', function(){{
 window.pdKey('open-event', function(){{
   var card = pdSelected();
   if (!card) return;
-  var link = card.querySelector('h3 a');
+  var link = card.querySelector('.h3 a');
   if (link) link.click();
 }});
 
@@ -1132,7 +1179,7 @@ if (window.EventSource) {{
 setInterval(function(){{ if (!document.hidden) pdCheckNew(); }}, {REFRESH_SECONDS * 1000});
 """
     )
-    return page("Gündem V3", body, active="/feed", crumbs=(("Gündem", None),), extra_js=js)
+    return page("Gündem", body, active="/feed", crumbs=(("Gündem", None),), extra_js=js)
 
 
 @router.get("/api/feed/stream")
@@ -1161,17 +1208,22 @@ def feed_cards(
     range: str = Query(default="all"),
     source: int | None = Query(default=None),
     q: str | None = Query(default=None),
-) -> str:
+) -> HTMLResponse:
     """Sessiz yenilemenin çektiği parça."""
     selected = f if f in dict(FILTERS) else "all"
+    category = category if category in dict(CATEGORIES) else "all"
+    region = region if region in dict(REGIONS) else "all"
+    range = range if range in dict(TIME_RANGES) else "all"
+    now = datetime.now(UTC).isoformat()
     rows = repository.feed(
         current_user_id(),
         limit=limit,
-        sort=sort,
+        sort=sort if sort in SORT_MODE_MAP else "important",
         category=category,
         region=region,
         time_range=range,
         source_id=source,
         query=q,
     )
-    return _cards_html(rows, selected)
+    html = _cards_html(rows, selected, narrowed=_is_narrowed(category, region, range, source, q))
+    return HTMLResponse(html, headers={"X-PD-Now": now})

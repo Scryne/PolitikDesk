@@ -8,7 +8,7 @@ ve bu iddialara bağlı olay ilişkilerini (`event_relations`) sorgular.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from politikdesk.db import connection
@@ -32,6 +32,8 @@ class MemoryEntry:
     quote_span: str = ""
     source_names: tuple[str, ...] = ()
     relation_to_current: str | None = None
+    # O ilişkinin epistemik durumu; "verified" olmayan ilişki kesin hüküm değildir.
+    relation_status: str | None = None
 
     # Beyanın SAHİBİ (`claims.speaker`, deterministik). None = bu cümlede
     # konuşanı belirten kesin kalıp yok.
@@ -254,6 +256,23 @@ def get_actor_memory(actor_name: str) -> ActorMemory:
                         "evidence_payload": rel.get("evidence_payload") or {},
                     }
                 )
+
+    # Vaadin sonucu olay ilişkisinden okunur. Bu alan hiç doldurulmuyordu: profildeki
+    # "gerçekleşen" ve "çelişen" sayıları her aktörde sıfırdı.
+    outcomes: dict[int, dict[str, Any]] = {}
+    for chain in chains:
+        if chain["relation"] in ("fulfils", "fails", "contradicts"):
+            outcomes.setdefault(chain["from_event_id"], chain)
+    entries = [
+        replace(
+            entry,
+            relation_to_current=outcomes[entry.event_id]["relation"],
+            relation_status=outcomes[entry.event_id]["status"],
+        )
+        if entry.claim_type == "promise" and entry.event_id in outcomes
+        else entry
+        for entry in entries
+    ]
 
     return build_actor_memory(actor_name, entries, chains)
 

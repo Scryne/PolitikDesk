@@ -603,7 +603,12 @@ def review_queue(limit: int = 50) -> list[dict[str, Any]]:
                    (SELECT payload FROM audit_log
                      WHERE action = 'flag_needs_review'
                        AND target = 'events/' || e.id
-                     ORDER BY id DESC LIMIT 1) AS flag_payload
+                     ORDER BY id DESC LIMIT 1) AS flag_payload,
+                   (SELECT count(*) FROM event_feedback f
+                     WHERE f.event_id = e.id AND f.resolved_at IS NULL) AS open_flags,
+                   (SELECT f.note FROM event_feedback f
+                     WHERE f.event_id = e.id AND f.resolved_at IS NULL AND f.note IS NOT NULL
+                     ORDER BY f.id DESC LIMIT 1) AS flag_note
             FROM events e
             WHERE e.review_flag = 'needs_review' AND e.merged_into_id IS NULL
             ORDER BY e.last_update_at DESC
@@ -627,6 +632,13 @@ def resolve_review(event_id: int, decision: str) -> dict[str, Any]:
         row = cur.fetchone()
         if row is None:
             raise MergeError(f"Olay bulunamadı: {event_id}")
+        # Karar kullanıcının işaretini de kapatır; yoksa olay sayfası karardan
+        # sonra da "1 açık işaret" gösterir.
+        cur.execute(
+            "UPDATE event_feedback SET resolved_at = now() "
+            "WHERE event_id = %s AND resolved_at IS NULL",
+            (event_id,),
+        )
         audit.write(
             "resolve_review",
             f"events/{event_id}",

@@ -2,10 +2,9 @@
 
 DoD: TÜİK veri takvimi ve TCMB PPK tarihleri (12 ay) girilmiş.
 
-Takvim **elle** girilir ve bu bilinçlidir: TÜİK'in veri yayımlama takvimi
-JS ile yüklenen bir sayfada durur (F1-03'te çözülemedi) ve yılda bir kez
-değişir. 12 aylık bir listeyi elle girmek, kırılgan bir kazıyıcı
-sürdürmekten ucuzdur. Otomatik besleme, akış bulunduğunda gelir (B-42).
+Takvim iki yoldan dolar: Ulusal Veri Yayımlama Takvimi (günlük
+`politikdesk.sync_official_calendar` görevi, migration 0016) otomatik,
+kurum takvimi dışındaki kayıtlar `POST /admin/calendar` ile elle.
 """
 
 from __future__ import annotations
@@ -62,11 +61,13 @@ def calendar_match() -> dict[str, int]:
 
 
 # Durum -> (token, etiket). Ham anahtar gösterilmez (Ek B.2 sistem dili).
+# Anahtarlar `scheduled_events.status` kısıtının beş değeridir (migration 0016).
 _STATUS = {
     "pending": ("neutral", "bekliyor"),
-    "matched": ("strong", "gerçekleşti"),
-    "missed": ("single", "kaçırıldı"),
-    "cancelled": ("unverified", "iptal"),
+    "delayed": ("partial", "gecikti"),
+    "published": ("single", "yayımlandı, bizde olay yok"),
+    "occurred": ("strong", "gerçekleşti"),
+    "cancelled": ("unverified", "karşılığı görülmedi"),
 }
 
 
@@ -86,6 +87,7 @@ def calendar_dashboard() -> str:
         card,
         cell,
         empty_state,
+        error_state,
         esc,
         kpi,
         page,
@@ -97,7 +99,24 @@ def calendar_dashboard() -> str:
         format as fmt,
     )
 
-    items = list_scheduled(limit=200)
+    try:
+        items = list_scheduled(limit=200)
+    except Exception as exc:
+        log.warning("calendar_read_failed", error=str(exc))
+        return page(
+            "Beklenen gelişmeler",
+            page_head("Beklenen gelişmeler")
+            + card(
+                error_state(
+                    "Takvim okunamadı",
+                    "Veritabanı yanıt vermedi. Biraz sonra yenile; sürerse boru hattı "
+                    "ekranından bağlantıyı denetle.",
+                    retry=button("Boru hattını gör", href="/admin/"),
+                )
+            ),
+            active="/admin/calendar/",
+            crumbs=(("Denetim", None), ("Beklenen gelişmeler", None)),
+        )
     now = datetime.now(UTC)
 
     def is_upcoming(row: dict[str, Any]) -> bool:
@@ -105,11 +124,15 @@ def calendar_dashboard() -> str:
         if not isinstance(expected, datetime):
             return row.get("status") == "pending"
         reference = now if expected.tzinfo else now.replace(tzinfo=None)
-        return expected >= reference and row.get("status") == "pending"
+        # Geciken yayın hâlâ beklenendir: saati geçti diye geçmişe düşmez.
+        return row.get("status") == "delayed" or (
+            expected >= reference and row.get("status") == "pending"
+        )
 
     upcoming = [r for r in items if is_upcoming(r)]
-    past = [r for r in items if not is_upcoming(r)]
-    matched = sum(1 for r in items if r.get("status") == "matched")
+    past = [r for r in items if not is_upcoming(r)][::-1]
+    matched = sum(1 for r in items if r.get("status") == "occurred")
+    delayed = sum(1 for r in items if r.get("status") == "delayed")
 
     def build_rows(rows: list[dict[str, Any]]) -> list[str]:
         out = []
@@ -117,7 +140,8 @@ def calendar_dashboard() -> str:
             token, label = _STATUS.get(r["status"], ("neutral", r["status"]))
             event_id = r.get("linked_event_id")
             linked = (
-                f'<a href="/event/{event_id}">{esc((r.get("linked_event_title") or "")[:50])}</a>'
+                f'<a href="/event/{event_id}">'
+                f'{esc(fmt.shorten(r.get("linked_event_title") or "Olay", 60))}</a>'
                 if event_id
                 else '<span class="subtle">—</span>'
             )
@@ -128,10 +152,14 @@ def calendar_dashboard() -> str:
                     f'<div class="cell-sub">{relative_time(r["expected_at"])}</div>',
                     label="Beklenen zaman",
                 )
-                + cell(esc(r["title"][:100]), label="Başlık")
                 + cell(
-                    f'<span class="mono subtle">{esc(r["source_slug"] or "—")}</span>',
-                    label="Kaynak",
+                    f'<span title="{esc(r["title"])}">{esc(fmt.shorten(r["title"], 110))}</span>',
+                    label="Başlık",
+                )
+                + cell(
+                    f'<span class="subtle">'
+                    f'{esc(r.get("institution") or r["source_slug"] or fmt.EMPTY)}</span>',
+                    label="Kurum",
                 )
                 + cell(f'<span class="badge {token}">{esc(label)}</span>', label="Durum")
                 + cell(linked, label="Bağlanan olay")
@@ -142,7 +170,7 @@ def calendar_dashboard() -> str:
     headers = (
         ("Beklenen zaman", ""),
         ("Başlık", ""),
-        ("Kaynak", ""),
+        ("Kurum", ""),
         ("Durum", ""),
         ("Bağlanan olay", ""),
     )
@@ -153,8 +181,9 @@ def calendar_dashboard() -> str:
             if upcoming
             else empty_state(
                 "Sırada bekleyen yok",
-                "Takvim elle girilir (TÜİK veri takvimi, TCMB PPK tarihleri). "
-                "Yeni kayıt için POST /admin/calendar.",
+                "Ulusal Veri Yayımlama Takvimi günde bir kez kendiliğinden eşitlenir; "
+                "yeni dönem ilan edildiğinde yayınlar burada sıralanır.",
+
                 icon_name="calendar",
             ),
             title=f"Sırada · {len(upcoming)}",
@@ -166,10 +195,10 @@ def calendar_dashboard() -> str:
         upcoming_card = card(
             empty_state(
                 "Takvim boş",
-                "Spec §9.5: ürün yalnızca olanı değil, olacağı da bilir. TÜİK "
-                "veri takvimi ve TCMB PPK tarihleri elle girilir — yılda bir "
-                "kez değişen 12 aylık bir listeyi elle girmek, kırılgan bir "
-                "kazıyıcı sürdürmekten ucuzdur (B-42).",
+                "Ulusal Veri Yayımlama Takvimi işçi çalışırken günde bir kez eşitlenir. "
+                "İlk eşitlemeyi beklemeden doldurmak için boru hattı ekranından "
+                "zamanlanmış görevleri denetle.",
+
                 action=button("Boru hattına dön", href="/admin/", variant="primary"),
                 icon_name="calendar",
             )
@@ -180,17 +209,18 @@ def calendar_dashboard() -> str:
 {
         page_head(
             "Beklenen gelişmeler",
-            lede="Spec §9.5: ürün yalnızca olanı değil, olacağı da bilir. "
-            "Gerçekleşen olay otomatik bağlanır (F2-19).",
+            lede="Kurumların ilan ettiği yayınlar ve onlara bağlanan olaylar.",
             actions=button("Eşleştirmeyi çalıştır", icon_name="refresh", action="match"),
         )
     }
 <div class="stack">
   <div class="kpis">
     {kpi("Sırada", fmt.number(len(upcoming)), unit="kayıt", icon_name="calendar")}
+    {kpi("Geciken", fmt.number(delayed), unit="kayıt", icon_name="warning")}
     {kpi("Gerçekleşti", fmt.number(matched), unit="kayıt", icon_name="check")}
-    {kpi("Toplam", fmt.number(len(items)), unit="kayıt", icon_name="briefing")}
   </div>
+  <p class="subtle" style="margin:0;font-size:var(--text-xs)">Sayılar bugüne en yakın
+    {esc(fmt.plural_count(len(items), "takvim kaydını"))} kapsar.</p>
   {upcoming_card}
   {past_card}
 </div>
