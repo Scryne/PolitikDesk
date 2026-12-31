@@ -24,7 +24,7 @@ def test_pwa_manifest_specification_compliance() -> None:
     assert resp.headers.get("content-type", "").startswith("application/manifest+json") or "json" in resp.headers.get("content-type", "")
 
     manifest = resp.json()
-    assert manifest.get("name") == "PolitikDesk — AI Political Intelligence & Editorial Workspace"
+    assert manifest.get("name") == "PolitikDesk: kanıt temelli gündem masası"
     assert manifest.get("short_name") == "PolitikDesk"
     assert manifest.get("start_url") == "/feed"
     assert manifest.get("display") == "standalone"
@@ -74,8 +74,8 @@ def test_service_worker_offline_fallback_html() -> None:
     assert sw_resp.status_code == 200
     sw_content = sw_resp.text
 
-    assert "Çevrimdışı Çalışma Modu" in sw_content
-    assert "İnternet bağlantısı kesildi" in sw_content
+    assert "Sunucuya ulaşılamıyor" in sw_content
+    assert "sunucusunun açık olduğunu kontrol et" in sw_content
     assert "navigate" in sw_content
     assert "caches.match" in sw_content
 

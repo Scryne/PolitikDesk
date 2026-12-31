@@ -90,11 +90,11 @@ def _war_room_js() -> str:
   if (!window.EventSource) return;
   try {
     var sseSource = new EventSource('/api/events/stream');
-    sseSource.addEventListener('event_updated', function(e){
+    sseSource.addEventListener('critical_event', function(e){
       var data;
-      try { data = JSON.parse(e.data || '{}'); } catch (err) { return; }
+      try { data = JSON.parse(e.data || '{}').data; } catch (err) { return; }
       if (!data || !data.title) return;
-      window.pdToast('Yeni gelişme: ' + data.title);
+      window.pdToast('Öne çıkan gelişme: ' + data.title);
       var dot = document.getElementById('wr-live-dot');
       if (dot) {
         dot.classList.add('flash');
@@ -861,7 +861,7 @@ def war_room_page() -> str:
             "Kumanda odası",
             lede="Olağandışı olan ne var, sırada ne var? Sapmalar, beklenen resmî "
             "yayınlar ve beklenip gelmeyenler tek yüzeyde.",
-            badges='<span class="badge sm neutral" title="Yeni olay geldiğinde bildirim çıkar; paneller sayfa yenilenince güncellenir">'
+            badges='<span class="badge sm neutral" title="Bir olayın önem skoru yükselince bildirim çıkar; paneller sayfa yenilenince güncellenir">'
             '<span id="wr-live-dot" class="pulse-dot"></span>canlı</span>',
             actions='<a class="btn sm" href="/feed">'
             + icon("feed", 13)

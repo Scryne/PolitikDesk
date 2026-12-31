@@ -87,7 +87,7 @@ def _field(question: Question, current: dict[str, Any]) -> str:
         joined = ", ".join(value or []) if isinstance(value, list) else str(value or "")
         options = (
             f'<input type="text" name="{question.field}" value="{esc(joined)}" '
-            f'placeholder="virgülle ayırarak yazın">'
+            f'aria-label="{esc(question.prompt)}" placeholder="virgülle ayırarak yazın">'
         )
 
     help_text = (
@@ -117,8 +117,7 @@ def profile_form() -> str:
             f'<p class="subtle" style="margin:var(--space-4) 0 0;'
             f'font-size:var(--text-xs)">Derleyici sürümü '
             f'<span class="mono">{esc(current.get("compiler_version") or "—")}</span> · '
-            f"her üretimde YENİDEN analiz edilmez, olduğu gibi kullanılır "
-            f"(F3-09).</p>",
+            f"her üretimde olduğu gibi kullanılır.</p>",
             title="Derlenmiş prompt bloğu",
         )
     else:
@@ -137,7 +136,7 @@ def profile_form() -> str:
         page_head(
             "Editoryal Kimlik Kartı",
             lede=(
-                "10 soru. Yanıtlar kapsamlı bir editoryal sistem promptu bloğuna derlenir "
+                f"{len(QUESTIONS)} soru. Yanıtlar kapsamlı bir editoryal sistem promptu bloğuna derlenir "
                 "ve her taslak üretiminde olduğu gibi kullanılır."
             ),
         )
@@ -195,7 +194,7 @@ document.getElementById('form').addEventListener('submit', async function(e){
       body: JSON.stringify(payload)
     });
     if (r.ok) { s.textContent = 'Kaydedildi.'; location.reload(); return; }
-    s.textContent = 'Kaydedilemedi. Zorunlu alanları kontrol edip tekrar dene.';
+    s.textContent = 'Kaydedilemedi. ' + await window.pdReason(r, 'Alanları kontrol edip tekrar dene.');
   } catch (err) {
     s.textContent = 'Sunucuya ulaşılamadı. Bağlantını kontrol et.';
   }

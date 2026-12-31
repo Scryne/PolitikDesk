@@ -26,6 +26,7 @@ from typing import Any, Final
 
 from politikdesk.db import connection, fetch_one
 from politikdesk.observability import get_logger
+from politikdesk.turkce import today
 
 log = get_logger(__name__)
 
@@ -436,17 +437,7 @@ def daily_rollup(day: date | None = None, *, window_days: int = 7) -> dict[str, 
     Aynı gün için yeniden koşulabilir: eski satırlar silinir, yenisi
     yazılır. Aksi halde iki koşum panoyu ikiye katlardı.
     """
-    if day is None:
-        import zoneinfo
-        from datetime import datetime
-
-        from politikdesk.config import get_settings
-
-        try:
-            tz = zoneinfo.ZoneInfo(get_settings().timezone)
-            day = datetime.now(tz).date()
-        except Exception:  # noqa: BLE001
-            day = date.today()
+    day = day or today()
 
     values = compute_metrics(day, window_days=window_days)
 

@@ -92,7 +92,7 @@ def briefing_index() -> str:
         )
         + cell(
             f'<span class="badge neutral">{esc(generator.SLOT_LABELS[r["slot"]])}</span>',
-            label="Slot",
+            label="Dilim",
         )
         + cell(esc(fmt.number(r["event_count"] or 0)), label="Olay", cls="num")
         + cell(relative_time(r["generated_at"]), label="Üretim")
@@ -113,7 +113,7 @@ def briefing_index() -> str:
 {
         card(
             table(
-                (("Tarih", ""), ("Slot", ""), ("Olay", "num"), ("Üretim", ""), ("Gönderim", "")),
+                (("Tarih", ""), ("Dilim", ""), ("Olay", "num"), ("Üretim", ""), ("Gönderim", "")),
                 rows,
             ),
             cls="flush",
@@ -169,13 +169,13 @@ def briefing_page(on: str, slot: generator.Slot = "morning") -> str:
         audio_actions = (
             f'<button class="btn sm ghost" type="button"'
             f'{action_attrs("copy", audio_script.full_narration, "Seslendirme metni")}>'
-            f'{icon("copy", 13)}<span>Seslendirme Metnini Kopyala</span></button>'
+            f'{icon("copy", 13)}<span>Seslendirme metnini kopyala</span></button>'
         )
         audio_panel = f"""
 <div style="margin-top:var(--space-6)">
 {
             panel(
-                f"Sesli Bülten & Podcast Metni ({audio_script.total_estimated_seconds} sn tahmini süre)",
+                f"Sesli bülten metni ({audio_script.total_estimated_seconds} sn tahmini süre)",
                 f'<div style="margin-bottom:var(--space-3)">{audio_actions}</div>'
                 f'<pre class="mono" style="white-space:pre-wrap;margin:0;background:var(--color-bg);padding:var(--space-4);border-radius:var(--radius-sm)">'
                 f"{esc(audio_script.full_narration)}</pre>",
@@ -187,7 +187,7 @@ def briefing_page(on: str, slot: generator.Slot = "morning") -> str:
     actions_html = (
         f'<button class="btn sm ghost" type="button"'
         f'{action_attrs("copy", record.get("body_text", ""), "Brifing metni")}>'
-        f'{icon("copy", 13)}<span>Metni Kopyala</span></button>'
+        f'{icon("copy", 13)}<span>Metni kopyala</span></button>'
         f'<button class="btn sm ghost" type="button"{action_attrs("print")}>'
         f'{icon("printer", 13)}<span>Yazdır</span></button>'
         + button("Listeye dön", href="/briefing", icon_name="arrow-left")

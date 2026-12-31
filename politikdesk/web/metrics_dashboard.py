@@ -32,10 +32,11 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import HTMLResponse
 
 from politikdesk import metrics
+from politikdesk.turkce import today
 from politikdesk.web.ui import (
     button,
     card,
@@ -127,8 +128,7 @@ def _metric_card(data: dict, history: list[dict]) -> str:
 
 @router.get("/metrics", response_class=HTMLResponse)
 def metrics_dashboard(days: int = Query(default=30, ge=1, le=365)) -> HTMLResponse:
-    today = date.today()
-    current = [metric.as_dict() for metric in metrics.compute_metrics(today)]
+    current = [metric.as_dict() for metric in metrics.compute_metrics(today())]
     past = metrics.history(days)
 
     on_target = sum(1 for d in current if d["status"] == "ok")
@@ -140,7 +140,7 @@ def metrics_dashboard(days: int = Query(default=30, ge=1, le=365)) -> HTMLRespon
     cards = "".join(_metric_card(d, past.get(d["name"], [])) for d in ordered)
 
     lede = (
-        "Ürünün sekiz sağlık metriği. Oran metrikleri 7 günlük kayan pencerede "
+        "Ürün sözünü tutuyor mu? Oran metrikleri 7 günlük kayan pencerede "
         "hesaplanır; hedef dışı olanlar listenin başında durur."
     )
 
@@ -228,7 +228,12 @@ window.pdAction('backfill', pdBackfill);
 @router.post("/metrics/rollup")
 def rollup(day: str | None = None) -> dict:
     """Günlük toplamayı elle tetikler (F3-19)."""
-    target = date.fromisoformat(day) if day else date.today()
+    try:
+        target = date.fromisoformat(day) if day else today()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Tarih biçimi: YYYY-AA-GG") from exc
+    if target > today():
+        raise HTTPException(status_code=422, detail="Gelecek gün toplanamaz.")
     return metrics.daily_rollup(target)
 
 
@@ -240,9 +245,9 @@ def metric_history(days: int = Query(default=30, ge=1, le=365)) -> dict:
 @router.post("/metrics/backfill")
 def backfill(days: int = Query(default=7, ge=1, le=90)) -> dict:
     """Geçmiş günleri toplar — pano ilk açıldığında eğilim boş kalmasın."""
-    today = date.today()
+    last = today()
     written = 0
     for offset in range(days):
-        result = metrics.daily_rollup(today - timedelta(days=offset))
+        result = metrics.daily_rollup(last - timedelta(days=offset))
         written += int(result["written"])
     return {"days": days, "written": written}

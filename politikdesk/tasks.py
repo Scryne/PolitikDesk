@@ -247,13 +247,56 @@ def extract_claims_pending(self, limit: int = CLAIM_BATCH_EVENTS) -> dict[str, i
         raise self.retry(exc=exc, countdown=300) from exc
 
 
+def _announce_prominent(event_ids: list[int]) -> int:
+    """Önem eşiğini geçen olayları açık ekranlara duyurur (Spec v3.5 §14).
+
+    Bir olay günde bir kez duyurulur: skoru eşiğin iki yanında gidip gelen olay aynı
+    bildirimi tekrar tekrar çıkarmasın. Duyuru düşerse puanlama turu düşmez.
+    """
+    from politikdesk.feature_flags import is_live_notifications_enabled
+
+    if not event_ids or not is_live_notifications_enabled():
+        return 0
+    sent = 0
+    try:
+        from politikdesk.db import connection
+        from politikdesk.sre_metrics import get_redis_client
+        from politikdesk.web.live_events import hub
+
+        with connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, title, category, salience_score FROM events WHERE id = ANY(%s) "
+                "ORDER BY salience_score DESC LIMIT 5",
+                (event_ids,),
+            )
+            rows = [dict(r) for r in cur.fetchall()]
+        redis_client = get_redis_client()
+        for row in rows:
+            if redis_client is not None and not redis_client.set(
+                f"pd:live:announced:{row['id']}", "1", nx=True, ex=86_400
+            ):
+                continue
+            hub.broadcast_critical_event(
+                title=row["title"],
+                category=row["category"],
+                salience_score=float(row["salience_score"]),
+                event_id=row["id"],
+            )
+            sent += 1
+    except Exception as exc:  # noqa: BLE001
+        log.warning("live_announce_failed", error=type(exc).__name__, detail=str(exc)[:200])
+    return sent
+
+
 @app.task(name="politikdesk.score_evidence", bind=True, max_retries=2)
 def score_evidence(self, limit: int = EVIDENCE_BATCH_SIZE) -> dict[str, int]:  # noqa: ANN001
     """Kanıt durumu ve salience (F2-12, F2-13, F2-15). LLM ÇAĞRISI YOK."""
     from politikdesk.evidence.pipeline import run
 
     try:
-        res = run(limit).as_dict()
+        stats = run(limit)
+        res = stats.as_dict()
+        _announce_prominent(stats.newly_prominent)
         if res.get("claims_scored", 0) >= limit and getattr(self.request, "id", None):
             self.apply_async(args=[limit], countdown=1)
 

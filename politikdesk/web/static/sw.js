@@ -1,5 +1,5 @@
 /* PolitikDesk Service Worker (PWA & Offline Workstation) */
-const CACHE_NAME = 'politikdesk-shell-v1';
+const CACHE_NAME = 'politikdesk-shell-v2';
 const STATIC_ASSETS = [
   '/static/manifest.webmanifest',
   '/static/icon-192.svg',
@@ -64,10 +64,10 @@ self.addEventListener('fetch', (event) => {
           if (cached) return cached;
           return new Response(
             '<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Çevrimdışı · PolitikDesk</title>' +
-            '<style>body{background:#0b0d0e;color:#e6edf3;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;}' +
+            '<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{background:#0b0d0e;color:#e6edf3;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;}' +
             '.box{padding:2rem;border:1px solid #2a313a;border-radius:8px;background:#111418;max-width:400px;}' +
             'h1{font-size:1.25rem;margin-bottom:0.5rem;}p{color:#8b949e;font-size:0.9rem;}</style></head>' +
-            '<body><div class="box"><h1>Çevrimdışı Çalışma Modu</h1><p>İnternet bağlantısı kesildi. Bağlantı sağlandığında akış otomatik yenilenecektir.</p></div></body></html>',
+            '<body><div class="box"><h1>Sunucuya ulaşılamıyor</h1><p>Bağlantını ve PolitikDesk sunucusunun açık olduğunu kontrol et, sonra sayfayı yenile.</p></div></body></html>',
             { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
           );
         });

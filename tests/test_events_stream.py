@@ -15,6 +15,9 @@ def test_publish_feed_event_success(monkeypatch: pytest.MonkeyPatch) -> None:
             published_messages.append((channel, message))
             return 1
 
+        def close(self):
+            """Uygulama bağlantıyı açık bırakmaz."""
+
     import redis
     monkeypatch.setattr(redis, "from_url", lambda *args, **kwargs: MockRedis())
 

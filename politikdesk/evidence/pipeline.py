@@ -10,10 +10,10 @@ veritabanından okur, deterministik hesaplar, geri yazar.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import lru_cache
-from typing import Any
+from typing import Any, Final
 
 from politikdesk.db import connection
 from politikdesk.evidence.independence import EvidenceArticle
@@ -31,6 +31,8 @@ class EvidenceStats:
     claims_scored: int = 0
     events_scored: int = 0
     errors: int = 0
+    # Bu turda skoru `PROMINENT_SCORE` eşiğini ilk kez geçen olaylar (canlı bildirim).
+    newly_prominent: list[int] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, int]:
         return {
@@ -390,7 +392,11 @@ def _event_signals(cur: Any, event_id: int) -> EventSignals | None:
     )
 
 
-def score_events(limit: int = 200) -> int:
+# Canlı bildirim eşiği. Önem skorudur, doğruluk skoru değildir; 0-90 ölçeğinde.
+PROMINENT_SCORE: Final[int] = 60
+
+
+def score_events(limit: int = 200, *, newly_prominent: list[int] | None = None) -> int:
     """Olayların global salience skorunu hesaplar ve yazar (F2-15).
 
     Yalnızca **global** kısım saklanır (0–90). Kişisel ayarlama feed
@@ -400,17 +406,17 @@ def score_events(limit: int = 200) -> int:
     with connection() as conn, conn.cursor() as cur:
         cur.execute(
             """
-            SELECT id FROM events
+            SELECT id, salience_score FROM events
             WHERE merged_into_id IS NULL
             ORDER BY last_update_at DESC
             LIMIT %s
             """,
             (limit,),
         )
-        event_ids = [r["id"] for r in cur.fetchall()]
+        rows = [(r["id"], r["salience_score"]) for r in cur.fetchall()]
 
         BATCH_COMMIT_SIZE = 50
-        for event_id in event_ids:
+        for event_id, previous in rows:
             signals = _event_signals(cur, event_id)
             if signals is None:
                 continue
@@ -432,6 +438,8 @@ def score_events(limit: int = 200) -> int:
                     event_id,
                 ),
             )
+            if newly_prominent is not None and (previous or 0) < PROMINENT_SCORE <= breakdown.score:
+                newly_prominent.append(event_id)
             scored += 1
             if scored % BATCH_COMMIT_SIZE == 0:
                 conn.commit()
@@ -449,7 +457,7 @@ def run(limit: int = 200) -> EvidenceStats:
     stats = EvidenceStats()
     try:
         stats.claims_scored = score_claims(limit)
-        stats.events_scored = score_events(limit)
+        stats.events_scored = score_events(limit, newly_prominent=stats.newly_prominent)
     except Exception as exc:  # noqa: BLE001
         stats.errors += 1
         log.error("evidence_run_failed", error=type(exc).__name__, detail=str(exc)[:300])

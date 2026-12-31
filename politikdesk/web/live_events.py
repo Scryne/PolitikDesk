@@ -11,7 +11,7 @@ import contextlib
 import json
 import queue
 import threading
-import time
+import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -39,6 +39,8 @@ class EventHub:
         self._subscribers: list[queue.Queue[LiveEventMessage]] = []
         self._lock = threading.Lock()
         self._enable_redis = enable_redis
+        # Kendi yayınımız Redis'ten geri gelir; ayırt edilmezse aynı bildirim iki kez çıkar.
+        self._origin = uuid.uuid4().hex
         self._redis_client: Any = None
         self._redis_listener_thread: threading.Thread | None = None
         self._redis_stop_event = threading.Event()
@@ -90,7 +92,7 @@ class EventHub:
             try:
                 r = self._get_redis()
                 if r is None:
-                    time.sleep(2.0)
+                    self._redis_stop_event.wait(2.0)
                     continue
 
                 pubsub = r.pubsub()
@@ -103,17 +105,18 @@ class EventHub:
                     if raw_msg and raw_msg.get("type") == "message":
                         try:
                             payload = json.loads(raw_msg["data"])
+                            if payload.get("origin") == self._origin:
+                                continue
                             event_type = payload.get("event_type", "unknown")
                             data = payload.get("data", {})
                             ts = payload.get("timestamp", datetime.now(UTC).isoformat())
-                            # Sadece başka süreçlerden gelen mesajları yerel abonelere ilet
                             msg = LiveEventMessage(event_type=event_type, data=data, timestamp=ts)
                             self._broadcast_local(msg)
                         except Exception as exc:  # noqa: BLE001
                             log.debug("redis_message_parse_failed", error=str(exc))
             except Exception as exc:  # noqa: BLE001
                 log.debug("redis_listener_disconnected", error=str(exc), retry_in=backoff)
-                time.sleep(backoff)
+                self._redis_stop_event.wait(backoff)
                 backoff = min(backoff * 2.0, 15.0)
             finally:
                 if pubsub:
@@ -168,6 +171,7 @@ class EventHub:
                         "event_type": event_type,
                         "data": data,
                         "timestamp": msg.timestamp,
+                        "origin": self._origin,
                     })
                     r.publish(REDIS_CHANNEL, payload)
             except Exception as exc:  # noqa: BLE001

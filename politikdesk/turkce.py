@@ -60,6 +60,11 @@ def local(moment: datetime) -> datetime:
     return moment.astimezone(ZoneInfo(get_settings().timezone))
 
 
+def today() -> date:
+    """Uygulama saat diliminde bugün. Konteyner UTC koşsa da gün İstanbul'da döner."""
+    return datetime.now(ZoneInfo(get_settings().timezone)).date()
+
+
 def long_date(day: date) -> str:
     """`25 Ağustos 2026`"""
     return f"{day.day} {MONTHS_LONG[day.month - 1]} {day.year}"

@@ -24,17 +24,23 @@ RUN useradd -u 1000 -m -d /home/appuser -s /bin/bash appuser \
  && chown -R appuser:appuser /opt/hf-cache /home/appuser
 
 # Bağımlılık katmanı önce — kod değişince yeniden kurulmasın
-COPY pyproject.toml README.md ./
+COPY pyproject.toml uv.lock README.md ./
 COPY politikdesk/__init__.py ./politikdesk/__init__.py
+# Sürümler `uv.lock`'tan gelir: kilitsiz kurulumda imaj, CI'ın sınadığından başka
+# sürümler taşıyordu ve bağımlılık taraması imajı temsil etmiyordu.
 # torch varsayılan PyPI'da CUDA tekerleriyle gelir (~2,5 GB fazladan). MVP tek
-# VPS üzerinde CPU ile koşar (D12), bu yüzden CPU indeksinden kurulur.
-RUN pip install --upgrade pip \
+# VPS üzerinde CPU ile koşar (D12), bu yüzden aynı sürüm CPU indeksinden kurulur.
+RUN pip install --upgrade pip uv \
+ && uv export --frozen --no-hashes --no-emit-project --no-header \
+        --extra embed-local -o /tmp/kilit.txt \
  && if [ -n "$PD_EXTRAS" ]; then \
-        pip install --index-url https://download.pytorch.org/whl/cpu torch \
-     && pip install -e ".[$PD_EXTRAS]"; \
+        pip install --no-deps --index-url https://download.pytorch.org/whl/cpu \
+            "$(grep '^torch==' /tmp/kilit.txt | cut -d' ' -f1)" \
+     && pip install -c /tmp/kilit.txt -e ".[$PD_EXTRAS]"; \
     else \
-        pip install -e .; \
-    fi
+        pip install -c /tmp/kilit.txt -e .; \
+    fi \
+ && rm /tmp/kilit.txt
 
 COPY politikdesk ./politikdesk
 COPY migrations ./migrations

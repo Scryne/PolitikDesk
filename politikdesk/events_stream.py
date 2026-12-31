@@ -1,7 +1,8 @@
 """Gerçek Zamanlı Haber Odası Akışı (Server-Sent Events / SSE & Redis PubSub).
 
 Boru hattında yeni bir olay kümelendiğinde, iddia doğrulandığında veya anomali
-oluştuğunda web tarayıcısına 0ms gecikmeyle anlık canlı veri akışı (push) sağlar.
+oluştuğunda açık gündem ekranına haber verir. Akış yalnız "bir şey değişti" der;
+ekran sayımı kendi yoklamasıyla yapar, yani akış düşse de gündem yenilenir.
 """
 
 from __future__ import annotations
@@ -38,7 +39,10 @@ def publish_feed_event(event_type: str, payload: dict[str, Any] | None = None) -
 
     try:
         r = redis.from_url(settings.redis_url, socket_timeout=3.0)
-        r.publish(REDIS_CHANNEL, json.dumps(message, ensure_ascii=False))
+        try:
+            r.publish(REDIS_CHANNEL, json.dumps(message, ensure_ascii=False))
+        finally:
+            r.close()
         return True
     except Exception as exc:  # noqa: BLE001
         log.debug("sse_publish_failed", error=str(exc), stream_event=event_type)
@@ -50,7 +54,15 @@ async def sse_event_stream(request: Request) -> AsyncGenerator[str, None]:
     settings = get_settings()
     r = aioredis.from_url(settings.redis_url, socket_timeout=10.0)
     pubsub = r.pubsub()
-    await pubsub.subscribe(REDIS_CHANNEL)
+    try:
+        await pubsub.subscribe(REDIS_CHANNEL)
+    except Exception as exc:  # noqa: BLE001
+        # Redis yokken akış istisnayla kopuyor, tarayıcı da 3 saniyede bir yeniden
+        # bağlanıyordu. Seyrek dene denir; ekran bu arada yoklamayla çalışır.
+        log.warning("sse_subscribe_failed", error=type(exc).__name__)
+        await r.aclose()
+        yield "retry: 60000\n: canli akis su an yok\n\n"
+        return
 
     # Başlangıç bağlantı bildirimi
     init_msg = json.dumps({"status": "connected", "time": datetime.now(UTC).isoformat()})

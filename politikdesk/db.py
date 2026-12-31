@@ -34,7 +34,9 @@ def get_pool() -> ConnectionPool[DictConnection]:
         max_size=settings.db_pool_max,
         open=True,
         connection_class=DictConnection,
-        kwargs={"row_factory": dict_row},
+        # `occurred_at::date` gibi gün hesapları oturum diliminde yapılır. Sunucu UTC iken
+        # 00.00-03.00 arasındaki kullanım bir önceki güne yazılıyordu.
+        kwargs={"row_factory": dict_row, "options": f"-c timezone={settings.timezone}"},
         check=ConnectionPool.check_connection,
         max_lifetime=3600,
         max_idle=600,
