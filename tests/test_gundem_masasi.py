@@ -113,3 +113,15 @@ def test_ruled_accepts_tone_names() -> None:
     assert 'class="ruled strong ' in ruled("strong", "x")
     assert 'class="ruled strong ' in ruled("strongly_corroborated", "x")
     assert 'class="ruled unverified ' in ruled("bilinmeyen", "x")
+
+
+def test_karsilastirma_secim_kutularinin_etiketi_bagli() -> None:
+    """Etiket kutuya `for` ile bağlı değilse ekran okuyucu kutuyu adsız okur."""
+    from pathlib import Path
+
+    from politikdesk.web import comparison_view
+
+    source = Path(comparison_view.__file__).read_text(encoding="utf-8")
+    for name in ("actor", "topic", "year"):
+        assert f'for="compare-{name}"' in source
+        assert f'id="compare-{name}" name="{name}"' in source

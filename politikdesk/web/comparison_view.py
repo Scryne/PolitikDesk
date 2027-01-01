@@ -94,16 +94,16 @@ def statement_comparison_page(
     filter_form_html = f"""
     <form method="GET" action="/memory/compare" class="filters" style="display:flex;gap:var(--space-3);flex-wrap:wrap;align-items:flex-end">
       <div style="flex:1;min-width:180px">
-        <label class="form-label" style="display:block;margin-bottom:var(--space-1);font-size:var(--text-xs);font-weight:600">Siyasi Aktör / Kurum</label>
-        <select name="actor" class="input select" style="width:100%">{actor_options}</select>
+        <label class="form-label" style="display:block;margin-bottom:var(--space-1);font-size:var(--text-xs);font-weight:600" for="compare-actor">Siyasi Aktör / Kurum</label>
+        <select id="compare-actor" name="actor" class="input select" style="width:100%">{actor_options}</select>
       </div>
       <div style="flex:1;min-width:200px">
-        <label class="form-label" style="display:block;margin-bottom:var(--space-1);font-size:var(--text-xs);font-weight:600">Politika Başlığı</label>
-        <select name="topic" class="input select" style="width:100%">{topic_options}</select>
+        <label class="form-label" style="display:block;margin-bottom:var(--space-1);font-size:var(--text-xs);font-weight:600" for="compare-topic">Politika Başlığı</label>
+        <select id="compare-topic" name="topic" class="input select" style="width:100%">{topic_options}</select>
       </div>
       <div style="width:120px">
-        <label class="form-label" style="display:block;margin-bottom:var(--space-1);font-size:var(--text-xs);font-weight:600">Ayrım Yılı</label>
-        <select name="year" class="input select" style="width:100%">{year_options}</select>
+        <label class="form-label" style="display:block;margin-bottom:var(--space-1);font-size:var(--text-xs);font-weight:600" for="compare-year">Ayrım Yılı</label>
+        <select id="compare-year" name="year" class="input select" style="width:100%">{year_options}</select>
       </div>
       <div>
         <button type="submit" class="btn primary" style="height:36px">

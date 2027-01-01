@@ -294,7 +294,7 @@ def _sources_table(data: dict[str, Any]) -> str:
         "Başlıklar yan yana durur; farkı sen değerlendirirsin. Sistem hiçbir "
         "yayına siyasi konum etiketi vermez.</p>"
         + table(
-            (("Kaynak", ""), ("Başlık", ""), ("Saat", ""), ("", "")),
+            (("Kaynak", ""), ("Başlık", ""), ("Saat", ""), ("Bağlantı", "")),
             rows,
         )
         + f'<div style="margin-top:var(--space-4)">{note}</div>',

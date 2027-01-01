@@ -208,7 +208,7 @@ def indicator_strip(*, compact: bool = False) -> str:
         "Bu şerit yalnızca kurumun kendi makine okunur yayınından gelen değerleri "
         "gösterir; türetilmiş veya tahmini sayı içermez."
     )
-    strip = f'<div class="indicator-strip"{f' title="{note}"' if compact else ""}>{"".join(cards)}</div>'
+    strip = f'<div class="indicator-strip" role="group" aria-label="Göstergeler" tabindex="0"{f' title="{note}"' if compact else ""}>{"".join(cards)}</div>'
     return strip if compact else f'{strip}<p class="subtle fine">{note}</p>'
 
 
