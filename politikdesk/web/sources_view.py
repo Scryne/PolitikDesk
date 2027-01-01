@@ -43,7 +43,7 @@ FLOW: Final[dict[str, tuple[str, str]]] = {
     "green": ("ok", "akıyor"),
     "amber": ("warn", "hata veriyor"),
     "red": ("bad", "durdu"),
-    "blocked": ("single", "onay bekliyor"),
+    "blocked": ("warn", "onay bekliyor"),
     "inactive": ("", "kapalı"),
 }
 
