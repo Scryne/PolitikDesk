@@ -52,10 +52,15 @@ def _outcome_key(promise: dict[str, Any]) -> str:
     return "fulfils" if relation == "fulfils" else "contradicts"
 
 
+def outcome_mark(promise: dict[str, Any]) -> str:
+    """Sözün durumu: simge ve metin."""
+    tone, icon_name, label = _OUTCOMES[_outcome_key(promise)]
+    return f'<span class="badge {tone}">{icon(icon_name, 14)}{esc(label)}</span>'
+
+
 def _outcome_badge(promise: dict[str, Any]) -> str:
     key = _outcome_key(promise)
-    tone, icon_name, label = _OUTCOMES[key]
-    badge = f'<span class="badge {tone}">{icon(icon_name, 13)}{esc(label)}</span>'
+    badge = outcome_mark(promise)
     if key != "possible":
         return badge
     direction = (
@@ -263,7 +268,7 @@ def promises_page() -> HTMLResponse:
             "Vaat Takibi",
             body,
             active="/promises",
-            crumbs=(("Çalışma masası", None), ("Vaat Takibi", None)),
+            crumbs=(("Hafıza", None), ("Vaat takibi", None)),
             extra_js=combined_js,
         )
     )

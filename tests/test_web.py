@@ -160,7 +160,7 @@ def test_salience_popover_states_it_is_not_a_truth_score() -> None:
 
     0-100 arası bir skor, notu olmadan "doğruluk yüzdesi" olarak okunur.
     """
-    source = (WEB_DIR / "feed.py").read_text(encoding="utf-8")
+    source = (WEB_DIR / "feed_detail.py").read_text(encoding="utf-8")
     assert "doğruluk skoru değildir" in source
     assert "etkileşim girdisi içermez" in source
 

@@ -41,7 +41,7 @@ router = APIRouter(tags=["web"])
 @router.get("/hafiza/karsilastir", response_class=HTMLResponse)
 def statement_comparison_page(
     request: Request,
-    actor: str = "Mehmet Şimşek",
+    actor: str = "",
     topic: str = "",
     year: int = 2025,
     limit: int = 50,
@@ -52,7 +52,9 @@ def statement_comparison_page(
     # Seçili aktör listede yoksa <select> sessizce ilk kişiyi seçili gösterir ve
     # ekrandaki beyanlar başkasına aitmiş gibi görünürdü.
     actors = get_tracked_actors()
-    if actor and actor not in actors:
+    # Seçim yoksa en çok beyanı olan kişiyle açılır; sabit bir ad boş sayfa gösteriyordu.
+    actor = actor.strip() or actors[0]
+    if actor not in actors:
         actors = [actor, *actors]
     topics = get_known_comparison_topics()
 
@@ -226,7 +228,7 @@ def statement_comparison_page(
             title=f"Adının geçtiği diğer ifadeler ({len(result.mentions)})",
         )
 
-    body = f"""
+    body = f"""<div class="stack">
     {page_head("Söylem Karşılaştırma", lede="Bir aktörün iki dönemdeki beyanlarını ve vaatlerini kaynaklarıyla yan yana okuyun.")}
     {filter_card}
     {kpi_grid}
@@ -235,14 +237,14 @@ def statement_comparison_page(
     {matrix_card}
     {undated_section}
     {mentions_section}
-    """
+    </div>"""
 
     return HTMLResponse(
         page(
             title=f"{actor} Söylem Karşılaştırması",
             body=body,
             active="/memory/compare",
-            crumbs=(("Çalışma masası", None), ("Siyasi Hafıza", "/memory"), ("Söylem Karşılaştırma", None)),
+            crumbs=(("Siyasi hafıza", "/memory"), ("Söylem karşılaştır", None)),
             extra_js=ACTIVITY_JS,
         )
     )

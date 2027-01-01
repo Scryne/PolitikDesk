@@ -217,7 +217,7 @@ def test_csp_her_yanit_turunde_nonce_tasir(client: TestClient) -> None:
         "html_404": client.get("/event/999999999"),
         "json_api": client.get("/api/memory/actors?q=zz&limit=1"),
         "health": client.get("/health/live"),
-        "static": client.get("/static/fonts/inter-tight-latin.woff2"),
+        "static": client.get("/static/fonts/schibsted-grotesk-latin.woff2"),
     }
     for label, resp in responses.items():
         csp = resp.headers.get("Content-Security-Policy", "")

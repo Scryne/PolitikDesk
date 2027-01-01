@@ -246,7 +246,7 @@ def archive_page() -> HTMLResponse:
             "Yayın Arşivi",
             body,
             active="/archive",
-            crumbs=(("Çalışma masası", None), ("Yayın Arşivi", None)),
+            crumbs=(("Masa", None), ("Yayın arşivi", None)),
             extra_js=combined_js,
         )
     )

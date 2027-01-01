@@ -13,13 +13,15 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import urllib.parse
+import zlib
 from collections.abc import Iterable, Sequence
 from typing import Any
 
 from politikdesk.web.ui import format as fmt
 from politikdesk.web.ui.icons import icon, status_icon
-from politikdesk.web.ui.tokens import STATUS_TOKEN
+from politikdesk.web.ui.tokens import LOGO_COLORS, STATUS_TOKEN
 
 
 # ═══════════════════════════════════════════════════════ kaçış & güvenlik
@@ -145,10 +147,11 @@ def script_json(value: Any) -> str:
     `esc()`'in kapsamadığı bir bağlamdır — script gövdesi HTML değil,
     JavaScript'tir.
 
-    `<` karakterinin tamamı değil yalnızca `</` dizisi kaçırılır; JSON'da
-    `\\/` geçerli bir `/` kaçışıdır, yani ayrıştırılan değer aynı kalır.
+    `<` her yerde `\\u003c` olur: JSON'da aynı karakterin geçerli yazımıdır, yani
+    ayrıştırılan değer değişmez, ama HTML ayrıştırıcısı ne `</script>` ne de
+    `<!--<script>` görür.
     """
-    return json.dumps(value, ensure_ascii=False).replace("</", "<\\/")
+    return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c")
 
 
 def action_attrs(name: str | None, *args: Any, event: str = "click") -> str:
@@ -359,6 +362,15 @@ def source_pill(name: str, tier: int | None = None, *, url: str = "") -> str:
     return f'<span class="source-pill">{content}</span>'
 
 
+def logo(name: str) -> str:
+    """Yayının baş harfleri. Renk adın özetinden gelir; yayının duruşu hakkında bir şey söylemez."""
+    words = [w for w in name.replace(".", " ").split() if w[:1].isalnum()]
+    letters = "".join(w[0] for w in words[:2]) if len(words) > 1 else "".join(words)[:2]
+    letters = letters.replace("i", "İ").upper()
+    color = zlib.crc32(name.encode()) % LOGO_COLORS
+    return f'<i class="logo l{color}" title="{esc(name)}" aria-hidden="true">{esc(letters)}</i>'
+
+
 # ═══════════════════════════════════════════ 8.1 KPI kartı (varyant A)
 def kpi(
     label: str,
@@ -409,6 +421,11 @@ def notice(body: str, *, tone: str = "", icon_name: str | None = None) -> str:
 
 
 # ═══════════════════════════════════════════════ 10.1–10.4 durumlar
+def with_code(text: str) -> str:
+    """Kaçırılmış metin; `ters tırnak` içindeki komutlar `<code>` olur."""
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", esc(text))
+
+
 def empty_state(title: str, body: str, *, action: str = "", icon_name: str = "inbox") -> str:
     """Boş durum (10.1) — bir DAVETTİR, bir hata değil.
 
@@ -416,7 +433,7 @@ def empty_state(title: str, body: str, *, action: str = "", icon_name: str = "in
     """
     return (
         f'<div class="empty">{icon(icon_name, 32)}<h2 class="h3">{esc(title)}</h2>'
-        f"<p>{esc(body)}</p>{action}</div>"
+        f"<p>{with_code(body)}</p>{action}</div>"
     )
 
 
@@ -514,7 +531,7 @@ def cell(content: str, *, label: str, cls: str = "") -> str:
 
 def relative_time(value: Any) -> str:
     """Göreli zaman + `title`'da tam tarih (Bölüm 8.3)."""
-    return f'<span title="{esc(fmt.precise(value))}">{esc(fmt.relative(value))}</span>'
+    return f'<span class="when" title="{esc(fmt.precise(value))}">{esc(fmt.relative(value))}</span>'
 
 
 # ═══════════════════════════════════════ 8.12 sıralı dağılım listesi
@@ -632,7 +649,7 @@ def search_input(
     val_attr = f' value="{esc(value)}"' if value else ""
     return (
         f'<div class="search-wrap {cls}">'
-        f'{icon("search", 14)}'
+        f'{icon("search", 18)}'
         f'<input type="search" id="{esc(id_)}" placeholder="{esc(placeholder)}" '
         f'aria-label="{esc(placeholder.rstrip("…"))}"{val_attr}'
         f"{action_attrs(action, event='input')}>"

@@ -22,6 +22,7 @@ from politikdesk.web.security import (
 from politikdesk.web.ui import esc, icon
 from politikdesk.web.ui.css import stylesheet
 from politikdesk.web.ui.nonce import nonce_attr
+from politikdesk.web.ui.shell import BRAND_MARK, THEME_BOOT
 
 router = APIRouter(tags=["auth"])
 
@@ -31,12 +32,6 @@ def _render_login_page(
     next_url: str = "/feed",
 ) -> str:
     css = stylesheet()
-    theme_boot = (
-        "(function(){try{var t=localStorage.getItem('pd-theme');"
-        "if(t==='dark'||t==='light')document.documentElement.dataset.theme=t;}"
-        "catch(e){}})()"
-    )
-
     error_box = ""
     if error:
         error_box = f"""
@@ -49,155 +44,38 @@ def _render_login_page(
     clean_next = esc(safe_next_path(next_url))
 
     return f"""<!doctype html>
-<html lang="tr">
+<html lang="tr" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Giriş Yap — PolitikDesk</title>
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<title>Giriş Yap · PolitikDesk</title>
+<link rel="icon" type="image/svg+xml" href="/static/icon-192.svg">
 <link rel="manifest" href="/static/manifest.webmanifest">
-<script{nonce_attr()}>{theme_boot}</script>
+<script{nonce_attr()}>{THEME_BOOT}</script>
 <style>{css}</style>
-<style>
-.login-wrap {{
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-4);
-  background: var(--color-bg);
-}}
-.login-card {{
-  width: 100%;
-  max-width: 420px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-  padding: var(--space-6);
-}}
-.login-brand {{
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-bottom: var(--space-2);
-}}
-.login-logo {{
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-md);
-  background: var(--color-accent);
-  color: var(--color-fg-on-accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}}
-.login-title {{
-  font-size: var(--text-xl);
-  font-weight: var(--weight-bold);
-  color: var(--color-fg);
-  margin: 0;
-}}
-.login-sub {{
-  color: var(--color-fg-muted);
-  font-size: var(--text-sm);
-  margin-bottom: var(--space-5);
-}}
-.login-alert {{
-  background: var(--color-surface-sunken);
-  border: 1px solid var(--color-border-strong);
-  color: var(--color-fg);
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
-  margin-bottom: var(--space-4);
-  font-size: var(--text-sm);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}}
-.login-alert-icon {{
-  display: flex;
-  align-items: center;
-  color: var(--color-fg-muted);
-}}
-.login-field {{
-  margin-bottom: var(--space-4);
-}}
-.login-label {{
-  display: block;
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-  color: var(--color-fg-muted);
-  margin-bottom: var(--space-2);
-}}
-.login-input {{
-  width: 100%;
-  padding: var(--space-3);
-  font-size: var(--text-sm);
-  font-family: var(--font-mono);
-  background: var(--color-surface-sunken);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  color: var(--color-fg);
-  box-sizing: border-box;
-}}
-.login-input:focus {{
-  outline: none;
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px var(--color-border-strong);
-}}
-.login-btn {{
-  width: 100%;
-  padding: var(--space-3);
-  background: var(--color-accent);
-  color: var(--color-fg-on-accent);
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  transition: opacity var(--motion-fast);
-}}
-.login-btn:hover {{
-  opacity: 0.92;
-}}
-.login-foot {{
-  margin-top: var(--space-5);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--color-border);
-  font-size: var(--text-xs);
-  color: var(--color-fg-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}}
-</style>
 </head>
 <body>
 <main class="login-wrap">
   <div class="login-card">
     <div class="login-brand">
-      <div class="login-logo brand-mark" aria-hidden="true">P</div>
+      <span class="brand-mark">{BRAND_MARK}</span>
       <h1 class="login-title">PolitikDesk</h1>
     </div>
-    <div class="login-sub">Editoryal Çalışma Masası — Oturum Aç</div>
+    <div class="login-sub">Politik gündem masası. Devam etmek için belirtecini gir.</div>
     {error_box}
     <form method="post" action="/login">
       <input type="hidden" name="next" value="{clean_next}">
       <div class="login-field">
-        <label class="login-label" for="token">Güvenlik Belirteci (PD_API_TOKEN)</label>
-        <input class="login-input" type="password" id="token" name="token" placeholder="pd_sec_token_..." required autofocus autocomplete="current-password">
+        <label class="login-label" for="token">Erişim belirteci</label>
+        <input class="login-input" type="password" id="token" name="token" aria-describedby="token-hint" required autofocus autocomplete="current-password">
+        <p class="login-hint" id="token-hint">Sunucunun <code>PD_API_TOKEN</code> ayarındaki değer.</p>
       </div>
       <button class="login-btn" type="submit">
-        <span>Giriş Yap →</span>
+        Giriş Yap
       </button>
     </form>
     <div class="login-foot">
-      <span>Kanıt Temelli Editoryal Masa</span>
+      <span>PolitikDesk</span>
       <span class="mono">v{__version__}</span>
     </div>
   </div>

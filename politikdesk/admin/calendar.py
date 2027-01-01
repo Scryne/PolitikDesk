@@ -149,7 +149,12 @@ def calendar_dashboard() -> str:
                 "<tr>"
                 + cell(
                     f"{esc(fmt.date_time(r['expected_at']))}"
-                    f'<div class="cell-sub">{relative_time(r["expected_at"])}</div>',
+                    # Gelecek için göreli ifade yok (`fmt.relative`), aynı tarih iki kez yazılırdı.
+                    + (
+                        f'<div class="cell-sub">{relative_time(r["expected_at"])}</div>'
+                        if fmt.relative(r["expected_at"]) != fmt.date_time(r["expected_at"])
+                        else ""
+                    ),
                     label="Beklenen zaman",
                 )
                 + cell(

@@ -269,6 +269,25 @@ def get_sre_snapshot() -> SRESnapshot:
     )
 
 
+def _crontab_text(sched: Any) -> str:
+    """`crontab(hour="6,21", minute=10)` → `her gün 06:10 ve 21:10`.
+
+    Gün, ay ya da birden çok dakika kısıtı olan çizelge ham biçimiyle kalır.
+    """
+    minutes, hours = getattr(sched, "minute", ()), getattr(sched, "hour", ())
+    every_day = (
+        len(getattr(sched, "day_of_week", ())) == 7
+        and len(getattr(sched, "day_of_month", ())) == 31
+        and len(getattr(sched, "month_of_year", ())) == 12
+    )
+    if not every_day or len(minutes) != 1 or not hours:
+        return str(sched)
+    minute = next(iter(minutes))
+    if len(hours) == 24:
+        return f"her saat, {minute}. dakikada"
+    return "her gün " + " ve ".join(f"{hour:02d}:{minute:02d}" for hour in sorted(hours))
+
+
 def get_beat_schedule_summary() -> list[dict[str, Any]]:
     """Celery Beat zamanlanmış periyodik görevlerinin dökümünü döner."""
     try:
@@ -291,7 +310,7 @@ def get_beat_schedule_summary() -> list[dict[str, Any]]:
                 )
                 is_crontab = False
             else:
-                sched_desc = str(sched)
+                sched_desc = _crontab_text(sched)
                 is_crontab = True
 
             route_info = task_routes.get(task_name, {})

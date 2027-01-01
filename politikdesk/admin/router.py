@@ -301,6 +301,12 @@ def stats() -> dict[str, Any]:
 # Sağlık durumu -> kanıt skalası token'ı. Ayrı bir renk skalası kurmak
 # yerine mevcut olan kullanılır: bir arayüzde iki "iyi/kötü" renk dili
 # olması, ikisini de zayıflatır.
+TOS_LABELS = {
+    "allowed": "izinli",
+    "restricted": "kısıtlı",
+    "pending_review": "inceleme bekliyor",
+}
+
 _HEALTH_TONE = {
     "green": ("strong", "akıyor"),
     "amber": ("partial", "yavaş"),
@@ -410,6 +416,7 @@ def dashboard() -> str:
     from politikdesk.web.ui import (
         format as fmt,
     )
+    from politikdesk.web.ui.components import with_code
 
     health = repository.health_report()
     counts = stats()
@@ -460,7 +467,7 @@ def dashboard() -> str:
             )
             + cell(esc(fmt.number(s.threshold_hours)), label="Eşik (sa)", cls="num")
             + cell(
-                f'<span class="subtle">{esc(s.hint)}</span>' if s.status != "green" else "",
+                f'<span class="subtle">{with_code(s.hint)}</span>' if s.status != "green" else "",
                 label="İpucu",
             )
             + "</tr>"
@@ -487,7 +494,7 @@ def dashboard() -> str:
                 label="Son başarı (sa)",
                 cls="num",
             )
-            + cell(f'<span class="mono">{esc(h["tos_status"])}</span>', label="ToS")
+            + cell(esc(TOS_LABELS.get(h["tos_status"], h["tos_status"])), label="Kullanım izni")
             + cell(
                 f'<span class="subtle">{esc(error)}</span>' if error else "",
                 label="Son hata",
@@ -513,7 +520,7 @@ def dashboard() -> str:
         beat_rows.append(
             "<tr>"
             + cell(beat_task_html, label="Görev")
-            + cell(f'<span class="mono">{esc(b["schedule_desc"])}</span>', label="Çizelge")
+            + cell(esc(b["schedule_desc"]), label="Çizelge")
             + cell(q_badge, label="Kuyruk")
             + cell(expires_val, label="Geçerlilik (sn)", cls="num")
             + "</tr>"
@@ -636,7 +643,7 @@ def dashboard() -> str:
                     ("24 saat", "num"),
                     ("Toplam", "num"),
                     ("Son başarı (sa)", "num"),
-                    ("ToS", ""),
+                    ("Kullanım izni", ""),
                     ("Son hata", ""),
                 ),
                 source_rows,

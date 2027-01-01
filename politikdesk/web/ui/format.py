@@ -34,6 +34,9 @@ from typing import Any
 from politikdesk.turkce import MONTHS_LONG, MONTHS_SHORT, local
 
 DAYS_SHORT: tuple[str, ...] = ("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
+DAYS_LONG: tuple[str, ...] = (
+    "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar",
+)
 
 EMPTY = "—"  # em-dash: "veri yok" için tek işaret, "-" veya "N/A" değil
 
@@ -129,6 +132,14 @@ def full_date(value: Any) -> str:
     if moment is None:
         return EMPTY
     return f"{moment.day} {MONTHS_SHORT[moment.month - 1]} {moment.year}"
+
+
+def long_day(value: Any) -> str:
+    """`1 Ocak 2027 Cuma`."""
+    moment = _as_datetime(value)
+    if moment is None:
+        return EMPTY
+    return f"{moment.day} {MONTHS_LONG[moment.month - 1]} {moment.year} {DAYS_LONG[moment.weekday()]}"
 
 
 def date_time(value: Any) -> str:

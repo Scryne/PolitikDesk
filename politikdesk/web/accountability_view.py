@@ -173,7 +173,7 @@ def accountability_page() -> HTMLResponse:
                 "Hesap Sor",
                 body,
                 active="/accountability",
-                crumbs=(("Çalışma masası", None), ("Hesap Sor", None)),
+                crumbs=(("Hafıza", None), ("Hesap sor", None)),
                 extra_js=ACTIVITY_JS,
             )
         )
@@ -317,7 +317,7 @@ def accountability_page() -> HTMLResponse:
             "Hesap Sor",
             body,
             active="/accountability",
-            crumbs=(("Çalışma masası", None), ("Hesap Sor", None)),
+            crumbs=(("Hafıza", None), ("Hesap sor", None)),
             extra_js=combined_js,
         )
     )

@@ -142,7 +142,7 @@ def _count(value: list[Any] | None) -> str:
 # ═══════════════════════════════════════════════ Indicators
 
 
-def _indicator_strip() -> str:
+def indicator_strip(*, compact: bool = False) -> str:
     """Makro gösterge şeridi — **yalnızca kurumun kendi yayımladığı sayı.**
 
     ⛔ Buradaki sayılar bir dönem koda gömülüydü ve TÜİK/TCMB/Hazine
@@ -152,11 +152,16 @@ def _indicator_strip() -> str:
 
     Veri yoksa **hiçbir sayı üretilmez**: boş durum, boru hattının
     henüz resmî bir sayısal yayın toplamadığını açıkça söyler.
+
+    `compact`: gündemdeki kısa biçim. Alt açıklama şeridin `title`'ına geçer, henüz
+    gösterge yoksa gündemin üstünü uzun bir uyarı kaplamaz.
     """
     series = _safe("indicators", repository.official_indicator_series)
 
     if series is None:
         return _unreadable("Resmî göstergeler")
+    if not series and compact:
+        return ""
     if not series:
         return (
             '<div class="notice">'
@@ -199,17 +204,12 @@ def _indicator_strip() -> str:
             )
         )
 
-    # Izgara DEĞİL esnek satır. `auto-fit` ile 6 kart 4 sütuna dizildiğinde
-    # ikinci satırda 2 kart kalıyor ve sağda kart genişliğinde ölü alan
-    # oluşuyordu (Bölüm 13.3: "amaçsız devasa boşluk"). Flex sarmasında
-    # son satırdaki kartlar büyüyüp satırı doldurur; kart sayısı ile sütun
-    # sayısının tutması gerekmez.
-    return (
-        '<div class="indicator-strip">' + "".join(cards) + "</div>"
-        '<p class="subtle" style="margin:var(--space-3) 0 0;font-size:var(--text-xs)">'
+    note = (
         "Bu şerit yalnızca kurumun kendi makine okunur yayınından gelen değerleri "
-        "gösterir; türetilmiş veya tahmini sayı içermez.</p>"
+        "gösterir; türetilmiş veya tahmini sayı içermez."
     )
+    strip = f'<div class="indicator-strip"{f' title="{note}"' if compact else ""}>{"".join(cards)}</div>'
+    return strip if compact else f'{strip}<p class="subtle fine">{note}</p>'
 
 
 def _measure(value: float, unit: Any) -> str:
@@ -871,7 +871,7 @@ def war_room_page() -> str:
 
 <div class="stack">
   {kpis}
-  {_indicator_strip()}
+  {indicator_strip()}
   <!-- Sol sütun OKUNUR (derinlik ister), sağ sütun TARANIR (tek bakışta
        biter). Söylem değişiklikleri panelinin solda olmasının sebebi bu:
        kapalı yayın kapısını anlatan iki paragraflık bir gerekçe, taranan

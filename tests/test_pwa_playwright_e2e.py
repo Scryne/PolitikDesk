@@ -29,7 +29,7 @@ def test_pwa_manifest_specification_compliance() -> None:
     assert manifest.get("start_url") == "/feed"
     assert manifest.get("display") == "standalone"
     assert manifest.get("theme_color") == "#0e1013"
-    assert manifest.get("background_color") == "#0b0d0e"
+    assert manifest.get("background_color") == "#0e1013"
     assert manifest.get("lang") == "tr"
 
     icons = manifest.get("icons", [])
@@ -55,10 +55,8 @@ def test_service_worker_asset_precache_integrity() -> None:
         "/static/icon-512.svg",
         "/static/fonts/ibm-plex-mono-latin-ext.woff2",
         "/static/fonts/ibm-plex-mono-latin.woff2",
-        "/static/fonts/instrument-serif-latin-ext.woff2",
-        "/static/fonts/instrument-serif-latin.woff2",
-        "/static/fonts/inter-tight-latin-ext.woff2",
-        "/static/fonts/inter-tight-latin.woff2",
+        "/static/fonts/schibsted-grotesk-latin-ext.woff2",
+        "/static/fonts/schibsted-grotesk-latin.woff2",
     ]
 
     for asset_url in assets:

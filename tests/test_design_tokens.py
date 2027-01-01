@@ -229,7 +229,7 @@ TURKISH_CODEPOINTS = {
     0x00FC: "u umlaut",
 }
 
-FONT_FAMILIES = ("inter-tight", "ibm-plex-mono", "instrument-serif")
+FONT_FAMILIES = ("schibsted-grotesk", "ibm-plex-mono")
 
 
 @pytest.mark.parametrize("family", FONT_FAMILIES)

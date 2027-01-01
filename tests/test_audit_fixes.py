@@ -540,8 +540,8 @@ def test_def06_sidebar_nav_includes_memory() -> None:
     """DEF-06: shell.py NAV tuple'ı /memory rotasını içerir."""
     from politikdesk.web.ui.shell import NAV
 
-    work_desk_group = next(items for title, items in NAV if title == "Çalışma masası")
-    routes = [href for href, label, icon in work_desk_group]
+    memory_group = next(items for title, items in NAV if title == "Hafıza")
+    routes = [href for href, label, icon in memory_group]
     assert "/memory" in routes
 
 

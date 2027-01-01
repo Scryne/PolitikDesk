@@ -1,21 +1,8 @@
-"""Sayfa kabuğu — sidebar + topbar + içerik (DESIGN.md Bölüm 7.1, 7.2).
+"""Sayfa kabuğu: sol menü, üst çubuk, içerik. Yönetim ekranları dahil bütün sayfalar kullanır.
 
-**Depodaki TÜM sayfalar bu kabuğu kullanır**, admin ekranları dahil. Eskiden
-`/feed` ailesi bir kabukta, `/admin/`, `/admin/review/` ve `/admin/calendar/`
-üç ayrı gövdesiz HTML'de yaşıyordu; "her sayfa farklı görünüyor" şikayetinin
-kaynağı oydu. Admin ekranları da kullanıcının gördüğü ekranlardır.
-
-### Neden sol ray, üstte sekme değil
-
-Nav 7 öğeye çıktı ve üç mantıksal gruba ayrılıyor (çalışma masası · denetim ·
-ayarlar). Bölüm 7.2: *"7'den fazla öğe varsa gruplamak zorunludur"* — yatay
-sekme çubuğu grup başlığı taşıyamaz.
-
-### Tema
-
-Üç durumlu: sistem · açık · koyu. Tercih `localStorage`'da tutulur ve
-`<head>` içindeki **senkron** betikle uygulanır — `DOMContentLoaded`
-beklenirse sayfa bir kare açık temada çizilir ve göz kırpar (FOUC).
+Tema üç durumludur: koyu (varsayılan), açık, sistem. Seçim `localStorage`'da tutulur ve
+`<head>` içindeki senkron betikle uygulanır; sonraya bırakılırsa sayfa bir kare yanlış
+temada çizilir.
 """
 
 from __future__ import annotations
@@ -33,21 +20,24 @@ from politikdesk.web.ui.tokens import DARK
 STATIC_BASE: Final[str] = "/static"
 
 # (grup başlığı, ((href, etiket, ikon), ...))
-# Sıra ürünün günlük akışını izler: feed → olay → taslak (README "günlük
-# kullanım"), sonra denetim, en sonda ayar.
 NAV: Final[tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...]] = (
     (
-        "Çalışma masası",
+        "Masa",
         (
             ("/feed", "Gündem", "feed"),
-            ("/war-room", "Kumanda Odası", "zap"),
+            ("/war-room", "Kumanda odası", "zap"),
             ("/briefing", "Brifingler", "briefing"),
-            ("/promises", "Vaat Takibi", "promise"),
-            ("/accountability", "Hesap Sor", "accountability"),
-            ("/memory", "Siyasi Hafıza", "clock"),
-            ("/memory/compare", "Söylem Karşılaştır", "filter"),
-            ("/graph", "İlişki Grafı", "graph"),
-            ("/archive", "Yayın Arşivi", "archive"),
+            ("/archive", "Yayın arşivi", "archive"),
+        ),
+    ),
+    (
+        "Hafıza",
+        (
+            ("/promises", "Vaat takibi", "promise"),
+            ("/accountability", "Hesap sor", "accountability"),
+            ("/memory", "Siyasi hafıza", "clock"),
+            ("/memory/compare", "Söylem karşılaştır", "filter"),
+            ("/graph", "İlişki grafı", "graph"),
         ),
     ),
     (
@@ -65,11 +55,26 @@ NAV: Final[tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...]] = (
     ),
 )
 
-# FOUC önleyici. `<head>` içinde, stylesheet'ten ÖNCE koşar.
-_THEME_BOOT: Final[str] = (
-    "(function(){try{var t=localStorage.getItem('pd-theme');"
-    "if(t==='dark'||t==='light')document.documentElement.dataset.theme=t;}"
+# Menüde sayısı gösterilen ekranlar: `/api/nav-summary` yanıtındaki anahtar ve okunuşu.
+NAV_COUNTS: Final[dict[str, tuple[str, str]]] = {
+    "/admin/review/": ("review", "kayıt bekliyor"),
+    "/admin/calendar/": ("expected", "yayın 48 saat içinde bekleniyor"),
+}
+
+# Yanıp sönmeyi önler: `<head>` içinde, stil dosyasından ÖNCE koşar. Sayfa koyu gelir
+# (`<html data-theme="dark">`); betik yalnız kullanıcının kayıtlı seçimini uygular.
+THEME_BOOT: Final[str] = (
+    "(function(){try{var t=localStorage.getItem('pd-theme'),r=document.documentElement;"
+    "if(t==='light')r.dataset.theme=t;else if(t==='system')delete r.dataset.theme;}"
     "catch(e){}})()"
+)
+
+# Uygulamanın işareti; `static/icon-*.svg` ile aynı çizim.
+BRAND_MARK: Final[str] = (
+    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+    '<path fill="currentColor" d="M4 4h16v11H11l-5 5v-5H4z"/>'
+    '<path fill="none" stroke="var(--color-bg)" stroke-width="1.7" stroke-linecap="round" '
+    'd="M8 8h8M8 11.3h5"/></svg>'
 )
 
 # ── Eylem dağıtıcısı (Faz 7 / ADR-011) ──────────────────────────────────
@@ -137,7 +142,7 @@ _THEME_JS: Final[str] = """
   var root = document.documentElement;
   var btn  = document.getElementById('pd-theme');
   if (!btn) return;
-  var ORDER = ['system','light','dark'];
+  var ORDER = ['dark','light','system'];
   var LABEL = {system:'Tema: sistem', light:'Tema: açık', dark:'Tema: koyu'};
   function current(){ return root.dataset.theme || 'system'; }
   function paint(){
@@ -153,8 +158,7 @@ _THEME_JS: Final[str] = """
     if (next === 'system') { delete root.dataset.theme; }
     else { root.dataset.theme = next; }
     try {
-      next === 'system' ? localStorage.removeItem('pd-theme')
-                        : localStorage.setItem('pd-theme', next);
+      localStorage.setItem('pd-theme', next);
     } catch (e) {}
     paint();
   });
@@ -299,90 +303,146 @@ ACTIVITY_JS: Final[str] = """
 """
 
 
-def _sidebar(active: str) -> str:
-    """Kenar çubuğu.
+# Menü sayıları ve kaynak durumu sayfadan SONRA gelir: her sayfanın açılışı bu sorguyu
+# beklemez, sorgu düşerse sayfa etkilenmez. Okunamayan sayı hiç gösterilmez.
+_NAV_SUMMARY_JS: Final[str] = """
+(function(){
+  var box = document.getElementById('pd-health');
+  if (!box) return;
+  async function load(){
+    try {
+      var r = await fetch('/api/nav-summary');
+      if (!r.ok) return;
+      var d = await r.json();
+      document.querySelectorAll('[data-nav-count]').forEach(function(el){
+        var n = d.counts[el.dataset.navCount];
+        el.hidden = !n;
+        if (!n) return;
+        el.textContent = n;
+        el.title = n + ' ' + el.dataset.navNote;
+      });
+      if (!d.sources.total) return;
+      var meter = box.querySelector('meter');
+      meter.max = d.sources.total;
+      meter.value = d.sources.working;
+      box.querySelector('b').textContent = d.sources.working;
+      box.querySelector('[data-total]').textContent = d.sources.total;
+      box.querySelector('small').textContent = d.sources.checked
+        ? 'Son tarama ' + d.sources.checked : 'Henüz tarama yapılmadı';
+      box.hidden = false;
+    } catch (e) {}
+  }
+  load();
+  setInterval(function(){ if (!document.hidden) load(); }, 120000);
+})();
+(function(){
+  var clock = document.getElementById('pd-clock');
+  if (!clock) return;
+  function tick(){
+    clock.textContent = new Date().toLocaleTimeString('tr-TR',
+      {hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul'});
+  }
+  tick();
+  setInterval(tick, 10000);
+})();
+"""
 
-    **`aria-label` neden zorunlu (20 Ağustos 2026 erişilebilirlik ölçümü).**
 
-    Dar ekranda `css.py` etiketleri `.nav-item span{display:none}` ile
-    gizler. `display:none` öğeyi yalnızca görünmez yapmaz — onu
-    **erişilebilirlik ağacından tamamen siler.** İkonlar (doğru biçimde)
-    `aria-hidden="true"` taşıdığı için geriye hiçbir ad kalmıyordu:
-    ekran okuyucu 13 gezinme bağlantısının hepsini adsız "link" diye
-    okuyordu, yani uygulama klavye/ekran okuyucu ile gezilemezdi.
-
-    Lighthouse ölçtü: `/feed` erişilebilirlik skoru **93** (DESIGN.md
-    Bölüm 12 eşiği ≥95), `link-name` denetimi 13 öğede düştü.
-
-    `aria-label` görünür etiketin AYNISIDIR — bu WCAG 2.5.3 (Label in
-    Name) gereğidir: sesli komutla "Kumanda Odası" diyen kullanıcı ile
-    ekranda yazanı gören kullanıcı aynı adı kullanabilmeli.
-    """
-    groups = []
-    for title, items in NAV:
-        links = "".join(
-            f'<a class="nav-item" href="{esc(href)}" aria-label="{esc(label)}"'
-            f"{' aria-current="page"' if href == active else ''}>"
-            f"{icon(name, 16)}<span>{esc(label)}</span></a>"
-            for href, label, name in items
-        )
-        groups.append(f'<div class="nav-group"><p class="eyebrow">{esc(title)}</p>{links}</div>')
-
-    theme_button = (
-        '<button class="btn ghost icon sm" id="pd-theme" type="button" '
-        'title="Tema" aria-label="Tema">'
-        f'<span data-mode="system" hidden>{icon("system", 16)}</span>'
-        f'<span data-mode="light" hidden>{icon("sun", 16)}</span>'
-        f'<span data-mode="dark" hidden>{icon("moon", 16)}</span>'
-        "</button>"
+def _nav_link(href: str, label: str, icon_name: str, active: str) -> str:
+    current = ' aria-current="page"' if href == active else ""
+    count = ""
+    if href in NAV_COUNTS:
+        key, note = NAV_COUNTS[href]
+        count = f'<b class="nav-count" data-nav-count="{key}" data-nav-note="{esc(note)}" hidden></b>'
+    return (
+        f'<a class="nav-item" href="{esc(href)}" aria-label="{esc(label)}"{current}>'
+        f"{icon(icon_name, 18)}<span>{esc(label)}</span>{count}</a>"
     )
 
+
+def _sidebar(active: str) -> str:
+    """Sol menü. `aria-label` görünür etiketin aynısıdır (WCAG 2.5.3)."""
+    from politikdesk.config import get_settings
+
+    groups = "".join(
+        f'<div class="nav-group"><p class="eyebrow">{esc(title)}</p>'
+        + "".join(_nav_link(href, label, name, active) for href, label, name in items)
+        + "</div>"
+        for title, items in NAV
+    )
+    # Oturum yalnız belirteç tanımlıysa vardır; yoksa çıkılacak bir şey de yoktur.
+    logout = (
+        '<a class="side-logout" href="/logout">Oturumu kapat</a>'
+        if get_settings().api_token
+        else ""
+    )
     return f"""<aside class="side" id="pd-sidebar">
   <div class="side-head">
-    <a class="brand" href="/feed" aria-label="PolitikDesk — gündeme dön">
-      <span class="brand-mark" aria-hidden="true">P</span>
-      <span class="brand-text">
-        <span class="brand-name">PolitikDesk</span><br>
-        <span class="brand-sub">makro ekonomi masası</span>
-      </span>
+    <a class="brand" href="/feed" aria-label="PolitikDesk, gündeme dön">
+      <span class="brand-mark">{BRAND_MARK}</span>
+      <span class="brand-name">PolitikDesk</span>
     </a>
   </div>
-  <nav class="side-nav" aria-label="Ana gezinme">{"".join(groups)}</nav>
-  <div class="side-foot">{theme_button}
-    <span class="who subtle" style="font-size:var(--text-xs)">Tek kullanıcı</span>
+  <nav class="side-nav" aria-label="Ana gezinme">{groups}</nav>
+  <div class="side-foot">
+    <a class="side-health" id="pd-health" href="/admin/" hidden>
+      <span><b></b> / <span data-total></span> kaynak çalışıyor</span>
+      <meter min="0" aria-label="Çalışan kaynak"></meter>
+      <small></small>
+    </a>
+    {logout}
   </div>
 </aside>"""
 
 
-def _topbar(crumbs: tuple[tuple[str, str | None], ...]) -> str:
-    """`((etiket, href|None), ...)` — son öğe her zaman linksiz "burası"dır."""
+def _crumbs(trail: tuple[tuple[str, str | None], ...]) -> str:
+    """`((etiket, href|None), ...)`. Tek adımlı yol sayfa başlığını yineler, basılmaz."""
+    if len(trail) < 2:
+        return ""
     parts: list[str] = []
-    for index, (label, href) in enumerate(crumbs):
+    for index, (label, href) in enumerate(trail):
         if index:
             parts.append('<span class="sep" aria-hidden="true">/</span>')
         if href:
             parts.append(f'<a href="{esc(href)}">{esc(label)}</a>')
         else:
-            parts.append(f'<span class="here">{esc(label)}</span>')
+            here = ' class="here" aria-current="page"' if index == len(trail) - 1 else ""
+            parts.append(f"<span{here}>{esc(label)}</span>")
+    return f'<nav class="crumbs" aria-label="Konum">{"".join(parts)}</nav>'
 
+
+def _topbar(search: str = "") -> str:
+    """Üst çubuk. `search` verilirse sayfanın kendi araması solda durur, palet küçülür."""
     menu_btn = (
-        f'<button class="btn ghost icon sm mobile-menu-btn" id="pd-menu-btn" type="button" '
-        f'aria-label="Menüyü Aç" aria-expanded="false" title="Menü">'
+        '<button class="btn ghost icon sm mobile-menu-btn" id="pd-menu-btn" type="button" '
+        'aria-label="Menüyü aç" aria-controls="pd-sidebar" aria-expanded="false" title="Menü">'
         f'{icon("menu", 18)}</button>'
     )
-
-    cmd_trigger = (
-        '<button class="btn ghost sm" id="pd-cmd-btn" type="button" '
-        'style="margin-left:auto;gap:var(--space-2);color:var(--color-fg-muted);" '
-        'title="Komuta Paleti (Ctrl+K / ⌘K)">'
-        f'{icon("search", 14)}<span>Ara & Komutlar</span>'
-        '<kbd class="shortcut-key" style="font-size:10px;">⌘K</kbd>'
-        '</button>'
+    if search:
+        palette = (
+            '<button class="btn ghost sm topbar-palette" id="pd-cmd-btn" type="button" '
+            'title="Bütün sayfalarda ve kayıtlarda ara (Ctrl+K)">'
+            '<span>Her yerde ara</span><kbd class="shortcut-key">Ctrl + K</kbd></button>'
+        )
+    else:
+        palette = (
+            '<button class="topbar-search" id="pd-cmd-btn" type="button" '
+            'title="Bütün sayfalarda ve kayıtlarda ara (Ctrl+K)">'
+            f'{icon("search", 16)}<span>Sayfa, olay, kişi ya da kaynak ara</span>'
+            '<kbd class="shortcut-key">Ctrl + K</kbd></button>'
+        )
+    theme_button = (
+        '<button class="btn ghost icon sm" id="pd-theme" type="button" '
+        'title="Tema" aria-label="Tema">'
+        f'<span data-mode="system" hidden>{icon("system", 18)}</span>'
+        f'<span data-mode="light" hidden>{icon("sun", 18)}</span>'
+        f'<span data-mode="dark" hidden>{icon("moon", 18)}</span>'
+        "</button>"
     )
-
     return (
-        f'<header class="topbar">{menu_btn}<nav class="crumbs" aria-label="Konum">'
-        f"{''.join(parts)}</nav>{cmd_trigger}</header>"
+        f'<header class="topbar">{menu_btn}{search}{palette}'
+        '<span class="topbar-clock"><time id="pd-clock"></time></span>'
+        f"{theme_button}</header>"
     )
 
 
@@ -412,12 +472,12 @@ _CMD_PALETTE_HTML = """
 <div id="pd-cmd-dialog" class="cmd-backdrop" role="dialog" aria-modal="true" aria-label="Komuta Paleti">
   <div class="cmd-box">
     <div class="cmd-header">
-      <span class="ic">""" + icon("search", 16) + """</span>
+      """ + icon("search", 18) + """
       <label class="sr" for="pd-cmd-input">Sayfa, olay, aktör, iddia, kaynak veya gösterge ara</label>
       <input type="text" id="pd-cmd-input" class="cmd-input" autocomplete="off" spellcheck="false"
              role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="pd-cmd-body"
              placeholder="Sayfa, olay, aktör, iddia, kaynak, gösterge ara…">
-      <kbd class="shortcut-key" style="font-size:10px;">Esc</kbd>
+      <kbd class="shortcut-key">Esc</kbd>
     </div>
     <div id="pd-cmd-body" class="cmd-body" role="listbox" aria-label="Arama sonuçları"></div>
     <div class="cmd-footer">
@@ -668,11 +728,14 @@ def page(
     crumbs: tuple[tuple[str, str | None], ...] = (),
     extra_js: str = "",
     body_attrs: str = "",
+    search: str = "",
+    detail: str = "",
 ) -> str:
     """Sayfayı ortak kabuğa sarar.
 
-    `title` tarayıcı sekmesinde ve breadcrumb'ın sonunda kullanılır;
-    sayfanın görünen H1'i `body` içindedir (`components.page_head`).
+    `title` tarayıcı sekmesindedir; sayfanın görünen H1'i `body` içindedir
+    (`components.page_head`). `search` üst çubuktaki sayfaya özel arama,
+    `detail` sağdaki ayrıntı sütunudur (`<aside class="detail">`).
     """
     from config.election_mode import banner
 
@@ -700,6 +763,7 @@ def page(
             _DRAWER_JS,
             _nav_items_js(),
             _CMD_JS,
+            _NAV_SUMMARY_JS,
             extra_js,
         )
         if part
@@ -713,7 +777,7 @@ def page(
     )
 
     return f"""<!doctype html>
-<html lang="tr"><head>
+<html lang="tr" data-theme="dark"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
@@ -722,18 +786,19 @@ def page(
 <link rel="icon" type="image/svg+xml" href="{STATIC_BASE}/icon-192.svg">
 <link rel="apple-touch-icon" href="{STATIC_BASE}/icon-192.svg">
 <title>{esc(title)} · PolitikDesk</title>
-<script{nonce}>{_THEME_BOOT}</script>
+<script{nonce}>{THEME_BOOT}</script>
 <style>{stylesheet(STATIC_BASE)}</style>
 </head>
 <body{body_attrs}>
 <a class="sr" href="#main">İçeriğe atla</a>
 <div class="side-backdrop" id="pd-side-backdrop" aria-hidden="true"></div>
-<div class="app">
+<div class="app{" has-detail" if detail else ""}">
 {_sidebar(active)}
 <div class="main">
-{_topbar(trail)}
-<main class="content" id="main">{election_html}{body}</main>
+{_topbar(search)}
+<main class="content" id="main" tabindex="-1">{_crumbs(trail)}{election_html}{body}</main>
 </div>
+{detail}
 </div>
 {_CMD_PALETTE_HTML}
 {_ASK_HTML}

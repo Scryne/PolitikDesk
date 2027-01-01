@@ -224,7 +224,7 @@ def memory_directory_page() -> HTMLResponse:
             "Siyasi Hafıza",
             body,
             active="/memory",
-            crumbs=(("Çalışma masası", None), ("Siyasi Hafıza", None)),
+            crumbs=(("Hafıza", None), ("Siyasi hafıza", None)),
             extra_js=combined_js,
         )
     )
@@ -542,7 +542,7 @@ def actor_memory_page(actor: str) -> HTMLResponse:
             f"Hafıza: {decoded_actor}",
             body,
             active="/memory",
-            crumbs=(("Çalışma masası", None), ("Siyasi Hafıza", "/memory"), (decoded_actor, None)),
+            crumbs=(("Siyasi hafıza", "/memory"), (decoded_actor, None)),
             extra_js=combined_js,
         )
     )

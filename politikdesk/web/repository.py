@@ -65,6 +65,7 @@ def feed(
     source_id: int | None = None,
     query: str | None = None,
     cycle_id: int | None = None,
+    event_id: int | None = None,
 ) -> list[dict[str, Any]]:
     """Gündem V2 — Live Intelligence Feed sorgu motoru (Faz 21).
 
@@ -77,6 +78,10 @@ def feed(
 
     clauses = [_visible("e", cycle_id=cycle_id)]
     params: list[Any] = []
+
+    if event_id is not None:
+        clauses.append("e.id = %s")
+        params.append(event_id)
 
     if vertical and vertical != "all":
         clauses.append("e.vertical = %s")
@@ -154,6 +159,12 @@ def feed(
                    (SELECT count(DISTINCT COALESCE(s.independence_group, s.slug))
                       FROM articles a JOIN sources s ON s.id = a.source_id
                      WHERE a.event_id = e.id) AS independence_groups,
+                   (SELECT count(DISTINCT a.source_id) FROM articles a
+                     WHERE a.event_id = e.id) AS source_count,
+                   ARRAY(SELECT s.name FROM articles a JOIN sources s ON s.id = a.source_id
+                          WHERE a.event_id = e.id
+                          GROUP BY s.name ORDER BY min(s.tier), count(*) DESC, s.name
+                          LIMIT 5) AS source_names,
                    (SELECT jsonb_object_agg(kind, n) FROM (
                       SELECT s.kind, count(*) AS n
                         FROM articles a JOIN sources s ON s.id = a.source_id
@@ -485,6 +496,31 @@ def official_indicator_series(*, limit_per_metric: int = 6) -> list[dict[str, An
     return out
 
 
+def nav_summary() -> dict[str, Any]:
+    """Menüdeki sayılar ve kaynak durumu (tek sorgu).
+
+    "Çalışıyor" tanımı `ingestion.repository.health_report` ile aynıdır: etkin, kullanım
+    şartı onaylı ve son altı saatte veri almış kaynak.
+    """
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            f"""
+            SELECT (SELECT count(*) FROM events e
+                     WHERE {_VISIBLE} AND e.review_flag = 'needs_review') AS review,
+                   (SELECT count(*) FROM scheduled_events
+                     WHERE status = 'pending'
+                       AND expected_at BETWEEN now() AND now() + interval '48 hours') AS expected,
+                   count(*) AS total,
+                   count(*) FILTER (WHERE last_success_at > now() - interval '6 hours') AS working,
+                   max(last_fetched_at) AS checked_at
+              FROM sources
+             WHERE is_active AND tos_status <> 'pending_review'
+            """  # noqa: S608
+        )
+        row = cur.fetchone()
+    return dict(row) if row else {}
+
+
 def registered_sources(vertical: str | None = None) -> list[dict[str, Any]]:
     """İzlenen (etkin, sosyal olmayan) kaynaklar — kapsam analizinin paydası."""
     with connection() as conn, conn.cursor() as cur:
@@ -521,6 +557,51 @@ def hidden_event(event_id: int) -> tuple[int | None, bool]:
     if row["review_flag"] == "rejected":
         return None, True
     return (row["id"] if row["id"] != event_id else None), False
+
+
+def event_moments(event_id: int) -> list[Any]:
+    """Olaya bağlı haberlerin yayın anları (gündemdeki yayılma grafiği)."""
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT COALESCE(published_at, first_seen_at) AS at FROM articles WHERE event_id = %s",
+            (event_id,),
+        )
+        return [row["at"] for row in cur.fetchall()]
+
+
+def article_volume(*, hours: int = 12) -> list[dict[str, Any]]:
+    """Saat ve konu başına toplanan haber. Olaya bağlanmamış haber "diger" sayılır."""
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT date_trunc('hour', a.first_seen_at) AS hour,
+                   COALESCE(e.category, 'diger') AS category, count(*) AS n
+              FROM articles a LEFT JOIN events e ON e.id = a.event_id
+             WHERE a.first_seen_at >= date_trunc('hour', now()) - make_interval(hours => %s)
+             GROUP BY 1, 2
+            """,
+            (hours - 1,),
+        )
+        return [dict(row) for row in cur.fetchall()]
+
+
+def topic_counts(*, limit: int = 5) -> list[dict[str, Any]]:
+    """Konu başına haber: son 24 saat ve ondan önceki 24 saat."""
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT topic,
+                   count(*) FILTER (WHERE a.first_seen_at > now() - interval '24 hours') AS now,
+                   count(*) FILTER (WHERE a.first_seen_at <= now() - interval '24 hours') AS before
+              FROM articles a CROSS JOIN LATERAL unnest(a.topics) AS topic
+             WHERE a.first_seen_at > now() - interval '48 hours'
+             GROUP BY topic
+            HAVING count(*) FILTER (WHERE a.first_seen_at > now() - interval '24 hours') > 0
+             ORDER BY 2 DESC, 1 LIMIT %s
+            """,
+            (limit,),
+        )
+        return [dict(row) for row in cur.fetchall()]
 
 
 def event_page(event_id: int, user_id: int) -> dict[str, Any] | None:

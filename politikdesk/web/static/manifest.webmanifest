@@ -1,11 +1,11 @@
 {
   "name": "PolitikDesk: kanıt temelli gündem masası",
   "short_name": "PolitikDesk",
-  "description": "Makro ekonomi, para politikası ve yasama için kanıt temelli editoryal çalışma masası.",
+  "description": "Siyaset ve ekonomi gündemini kaynaklarıyla izleyen çalışma masası.",
   "start_url": "/feed",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0b0d0e",
+  "background_color": "#0e1013",
   "theme_color": "#0e1013",
   "icons": [
     {

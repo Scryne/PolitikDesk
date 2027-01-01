@@ -160,41 +160,21 @@ def economic_indicator_card(
         elif history[-1] < history[0]:
             trend_color = SPARKLINE_POSITIVE_COLOR if "enflasyon" in title.lower() or "tüfe" in title.lower() else SPARKLINE_NEGATIVE_COLOR
 
-    sparkline = sparkline_svg(history, width=90, height=26, stroke_color=trend_color)
-
-    anomaly_badge = ""
+    sparkline = sparkline_svg(history, width=120, height=26, stroke_width=1.5, stroke_color=trend_color, fill_area=False)
+    flag = ""
     if is_anomaly:
-        anomaly_badge = (
-            f'<span class="badge contra" style="font-size:10px;padding:2px 6px;margin-left:auto;">'
-            f'{icon("warning", 10)} Anomali'
-            f'</span>'
-        )
+        flag = f'<span class="badge contra sm">{icon("warning", 13)}Anomali</span>'
     elif expectation_diff:
-        anomaly_badge = (
-            f'<span class="badge neutral" style="font-size:10px;padding:2px 6px;margin-left:auto;">'
-            f'{esc(expectation_diff)}'
-            f'</span>'
-        )
+        flag = f'<span class="badge sm">{esc(expectation_diff)}</span>'
+    unit_html = f"<small>{esc(unit)}</small>" if unit else ""
+    note = " · ".join(part for part in (change_text, source_name) if part)
 
-    card_html = f"""
-<div class="card indicator-card" style="padding:var(--space-3);background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);">
-  <div class="row" style="justify-content:space-between;margin-bottom:var(--space-1);align-items:center;">
-    <span style="font-size:var(--text-xs);font-weight:var(--weight-semibold);color:var(--color-fg-muted);">{esc(title)}</span>
-    {anomaly_badge}
-  </div>
-  <div class="row" style="justify-content:space-between;align-items:flex-end;">
-    <div>
-      <span style="font-family:var(--font-mono);font-size:var(--text-lg);font-weight:var(--weight-bold);color:var(--color-fg);">{esc(current_value)}</span>
-      <span style="font-size:var(--text-xs);color:var(--color-fg-subtle);margin-left:2px;">{esc(unit)}</span>
-      {f'<div style="font-size:11px;color:var(--color-fg-subtle);margin-top:2px;">{esc(change_text)}</div>' if change_text else ''}
-    </div>
-    <div style="text-align:right;">
-      {sparkline}
-      {f'<div style="font-size:9px;color:var(--color-fg-subtle);margin-top:2px;">{esc(source_name)}</div>' if source_name else ''}
-    </div>
-  </div>
-</div>
-"""
+    card_html = f"""<div class="card indicator-card">
+  <p class="ind-name" title="{esc(title)}"><span>{esc(title)}</span>{flag}</p>
+  <p class="ind-value">{esc(current_value)}{unit_html}</p>
+  {sparkline}
+  {f'<p class="ind-note">{esc(note)}</p>' if note else ""}
+</div>"""
     return mark_safe(card_html)
 
 

@@ -360,8 +360,23 @@ _GRAPH_JS = """
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || 'gray';
   }
 
+  // Ad; sağ, sol, alt, üst sırasıyla başka bir ada ya da düğüme çarpmayan yere yazılır.
+  function labelSpot(n, w, placed) {
+    var gap = n.size + 5;
+    var spots = [[n.x + gap, n.y + 4], [n.x - gap - w, n.y + 4],
+      [n.x - w / 2, n.y + gap + 11], [n.x - w / 2, n.y - gap - 2]];
+    var free = spots.find(function(s) {
+      return !placed.some(function(b) {
+        return s[0] < b[2] && s[0] + w > b[0] && s[1] - 11 < b[3] && s[1] + 4 > b[1];
+      });
+    }) || spots[0];
+    placed.push([free[0], free[1] - 11, free[0] + w, free[1] + 4]);
+    return free;
+  }
+
   function render() {
     if (!ctx || !simNodes.length) return;
+    var family = getComputedStyle(document.body).fontFamily;
     var fg = cssColor('var(--color-fg)');
     var fgMuted = cssColor('var(--color-fg-muted)');
     var halo = cssColor('var(--color-surface-sunken)');
@@ -388,7 +403,7 @@ _GRAPH_JS = """
       if (link.label && scale > 0.75) {
         var mx = (link.source.x + link.target.x) / 2;
         var my = (link.source.y + link.target.y) / 2;
-        ctx.font = '10px system-ui, sans-serif';
+        ctx.font = '11px ' + family;
         ctx.setLineDash([]);
         ctx.lineWidth = 3;
         ctx.strokeStyle = halo;
@@ -399,6 +414,9 @@ _GRAPH_JS = """
     }
 
     // 2. Düğümler (Nodes)
+    var placed = simNodes.map(function(n) {
+      return [n.x - n.size, n.y - n.size, n.x + n.size, n.y + n.size];
+    });
     for (var j = 0; j < simNodes.length; j++) {
       var n = simNodes[j];
       var isSel = selectedNode && selectedNode.id === n.id;
@@ -410,12 +428,13 @@ _GRAPH_JS = """
       ctx.strokeStyle = isSel ? fg : halo;
       ctx.stroke();
 
-      ctx.font = (n.type === 'actor' ? '600 12px' : '11px') + ' system-ui, sans-serif';
+      ctx.font = (n.type === 'actor' ? '600 13px ' : '12px ') + family;
+      var spot = labelSpot(n, ctx.measureText(n.label).width, placed);
       ctx.lineWidth = 3;
       ctx.strokeStyle = halo;
-      ctx.strokeText(n.label, n.x + n.size + 4, n.y + 4);
+      ctx.strokeText(n.label, spot[0], spot[1]);
       ctx.fillStyle = fg;
-      ctx.fillText(n.label, n.x + n.size + 4, n.y + 4);
+      ctx.fillText(n.label, spot[0], spot[1]);
     }
     ctx.restore();
   }
@@ -716,7 +735,7 @@ def graph_page() -> HTMLResponse:
             "İlişki grafı",
             body,
             active="/graph",
-            crumbs=(("Çalışma masası", None), ("İlişki grafı", None)),
+            crumbs=(("Hafıza", None), ("İlişki grafı", None)),
             extra_js=ACTIVITY_JS + _GRAPH_JS,
         )
     )

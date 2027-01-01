@@ -427,6 +427,22 @@ def get_accountability_case_detail(from_id: int, to_id: int) -> dict[str, Any]:
         }
 
 
+@router.get("/nav-summary")
+def nav_summary() -> dict[str, Any]:
+    """Sol menünün sayıları ve kaynakların durumu."""
+    from politikdesk.web.ui import format as fmt
+
+    row = repository.nav_summary()
+    return {
+        "counts": {"review": row["review"], "expected": row["expected"]},
+        "sources": {
+            "total": row["total"],
+            "working": row["working"],
+            "checked": fmt.relative(row["checked_at"]) if row["checked_at"] else None,
+        },
+    }
+
+
 @router.get("/feed")
 def get_feed_items(
     sort: str = "important",

@@ -96,7 +96,7 @@ def _field(question: Question, current: dict[str, Any]) -> str:
         if question.help_text
         else ""
     )
-    return f"""<fieldset style="max-width:520px">
+    return f"""<fieldset>
   <legend>{question.number}. {esc(question.prompt)}</legend>
   {help_text}{options}
 </fieldset>"""
