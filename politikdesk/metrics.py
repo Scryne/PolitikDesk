@@ -47,7 +47,7 @@ PRODUCT_METRICS: Final[frozenset[str]] = frozenset(
 # Spec §13.3 hedefleri. `direction` "aşağısı iyi" mi "yukarısı iyi" mi
 # olduğunu söyler — `daily_active_minutes`'ta bu ayrım ürünün vaadidir.
 #
-# `label` ARAYÜZDE görünür, bu yüzden Türkçedir (DESIGN.md Ek B.2: sistem
+# `label` ARAYÜZDE görünür, bu yüzden Türkçedir (DESIGN.md “Language”: sistem
 # dili yasak). Spec §13.3'teki İngilizce adlar sözlük ANAHTARLARIDIR ve
 # değişmedi; Spec'e bakan biri eşlemeyi anahtardan bulur.
 METRIC_TARGETS: Final[dict[str, dict[str, Any]]] = {

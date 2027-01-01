@@ -644,36 +644,10 @@ def render_evidence_card_svg(
 ) -> str:
     """Olayın kanıt kartını görsel SVG olarak derler (16:9 veya 1:1 formatında, DESIGN.md token sistemiyle tam uyumlu)."""
     import hashlib
-    from html import escape
 
-    from politikdesk.web.ui.tokens import DARK
+    from politikdesk.web import svg_card as sc
 
-    bg = DARK["color-bg"]
-    surface = DARK["color-surface"]
-    border = DARK["color-border"]
-    fg = DARK["color-fg"]
-    fg_muted = DARK["color-fg-muted"]
-    fg_subtle = DARK["color-fg-subtle"]
-    accent = DARK["color-accent"]
-
-    status_color_map = {
-        "strongly_corroborated": DARK["color-strong"],
-        "partially_corroborated": DARK["color-partial"],
-        "single_source": DARK["color-single"],
-        "contradicted": DARK["color-contra"],
-        "unverified": DARK["color-unverified"],
-        "attribution_verified": DARK["color-accent"],
-    }
-
-    # Kesme KAÇIŞTAN ÖNCE yapılır: kaçışlanmış metni dilimlemek "&amp;" gibi
-    # bir varlığı ortadan bölüp SVG'yi geçersiz kılıyordu.
-    title_lines = [escape(line) for line in wrap_lines(str(ev.get("title", "Olay")), 72, 2)]
     salience = ev.get("salience_score")
-    score_label = "—" if salience is None else f"{int(salience)}/90"
-    top_status = claims[0].get("evidence_status", "unverified") if claims else "unverified"
-    badge_color = status_color_map.get(top_status, DARK["color-unverified"])
-    badge_text = status_label(claims[0]) if claims else "İDDİA YOK"
-
     # Kartın İÇERİĞİNİN özeti: iddia metni ya da durumu değişirse değişir.
     provenance_raw = "\n".join(
         [
@@ -682,99 +656,58 @@ def render_evidence_card_svg(
             *sorted(str(a.get("canonical_url") or "") for a in articles),
         ]
     )
-    sha_fingerprint = hashlib.sha256(provenance_raw.encode("utf-8")).hexdigest()[:12].upper()
+    fingerprint = hashlib.sha256(provenance_raw.encode("utf-8")).hexdigest()[:12].upper()
 
-    all_names = source_names(articles)
-    src_names = [escape(clip(name, 26)) for name in all_names[:3]]
-    src_str = " · ".join(src_names) or "Kaynak kaydı yok"
-    if len(all_names) > 3:
-        src_str += f" (+{len(all_names) - 3} kaynak)"
-
-    ind_groups_str = coverage_text(ev, articles)
+    names = source_names(articles)
+    sources = ", ".join(clip(name, 26) for name in names[:3]) or "Kaynak kaydı yok"
+    if len(names) > 3:
+        sources += f" ve {len(names) - 3} kaynak daha"
 
     is_square = ratio in ("1:1", "square")
-    width = 800
-    height = 800 if is_square else 450
+    width, height = 800, 800 if is_square else 450
+    limit, step = (5, 78) if is_square else (3, 62)
+    score = "—" if salience is None else f"{int(salience)}/90"
 
-    claim_count_limit = 5 if is_square else 3
-    claim_svg_elements = []
-    y_pos = 180 if is_square else 165
-    step_y = 52 if is_square else 44
-
-    for c in claims[:claim_count_limit]:
-        c_status = c.get("evidence_status", "unverified")
-        c_color = status_color_map.get(c_status, DARK["color-unverified"])
-        c_text = escape(clip(str(c.get("claim_text") or ""), 76))
-        c_tag = status_label(c)
-        claim_svg_elements.append(
-            f'<g transform="translate(40, {y_pos})">'
-            f'<rect x="0" y="0" width="720" height="{step_y - 10}" rx="8" fill="{surface}" fill-opacity="0.6" stroke="{border}" stroke-width="1" />'
-            f'<circle cx="20" cy="17" r="5" fill="{c_color}" />'
-            f'<text x="36" y="21" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="{c_color}">[{c_tag}]</text>'
-            f'<text x="175" y="21" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="{fg}">{c_text}</text>'
-            f'</g>'
+    parts = [sc.brand(40, 52), sc.text(760, 52, "Kanıt kartı", size=14, fill=sc.SUBTLE, anchor="end")]
+    y = 98
+    for line in wrap_lines(str(ev.get("title", "Olay")), 54, 2):
+        parts.append(sc.text(40, y, line, size=25, weight=700))
+        y += 31
+    parts.append(
+        sc.text(
+            40, y - 4, f"{coverage_text(ev, articles)} · önem {score}, doğruluk ölçüsü değildir",
+            size=14, fill=sc.MUTED,
         )
-        y_pos += step_y
+    )
 
-    extra_section = ""
+    top = y + 16
+    shown = claims[:limit]
+    parts.append(sc.panel(24, top, 752, max(len(shown), 1) * step + 8))
+    for index, c in enumerate(shown):
+        row = top + 4 + index * step
+        status = c.get("evidence_status")
+        if index:
+            parts.append(f'<path d="M40 {row}h720" stroke="{sc.BORDER}"/>')
+        parts.append(sc.marker(status, 50, row + 22, 6))
+        parts.append(
+            sc.text(68, row + 28, clip(str(c.get("claim_text") or ""), 84), size=16, weight=600)
+        )
+        parts.append(sc.text(68, row + 49, sc.status_name(status), size=13, fill=sc.status_color(status)))
+    if not shown:
+        parts.append(sc.text(48, top + 40, "Bu olaydan henüz iddia çıkarılmadı.", size=16, fill=sc.MUTED))
+
+    foot = height - 24
+    more = sc.hidden_note(claims, limit)
     if is_square:
-        extra_section = f"""
-  <g transform="translate(40, 520)">
-    <rect x="0" y="0" width="720" height="150" rx="10" fill="{surface}" stroke="{border}" stroke-width="1" />
-    <text x="24" y="32" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" letter-spacing="1" fill="{accent}">KAPSAM VE KAYNAKLAR</text>
-    <text x="24" y="65" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="{fg}">• Kapsam: <tspan font-weight="700" fill="{fg}">{ind_groups_str}</tspan></text>
-    <text x="24" y="95" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="{fg}">• Kaynaklar: <tspan fill="{fg_muted}">{src_str}</tspan></text>
-    <text x="24" y="125" font-family="system-ui, -apple-system, sans-serif" font-size="12" fill="{fg_subtle}">• İçerik özeti: <tspan font-family="ui-monospace, monospace" fill="{fg_muted}">SHA256 {sha_fingerprint}</tspan></text>
-  </g>
-"""
-
-    footer_y = height - 32
-
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">
-  <defs>
-    <linearGradient id="cardGrad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="{surface}" />
-      <stop offset="100%" stop-color="{bg}" />
-    </linearGradient>
-    <linearGradient id="badgeGrad" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="{badge_color}" stop-opacity="0.25" />
-      <stop offset="100%" stop-color="{badge_color}" stop-opacity="0.08" />
-    </linearGradient>
-  </defs>
-  <rect width="{width}" height="{height}" rx="16" fill="url(#cardGrad)" stroke="{border}" stroke-width="1.5" />
-
-  <!-- Üst Başlık & Mühür -->
-  <g transform="translate(40, 36)">
-    <text font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" letter-spacing="1.5" fill="{accent}">POLİTİKDESK · KANIT KARTI</text>
-    <rect x="560" y="-14" width="160" height="28" rx="6" fill="url(#badgeGrad)" stroke="{badge_color}" stroke-width="1" />
-    <text x="640" y="4" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="{badge_color}">{badge_text}</text>
-  </g>
-
-  <!-- Olay Başlığı & KPI Şeridi -->
-  <g transform="translate(40, 78)">
-    <text font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="700" fill="{fg}">
-      <tspan x="0" dy="0">{title_lines[0] if title_lines else ""}</tspan>
-      {f'<tspan x="0" dy="22">{title_lines[1]}</tspan>' if len(title_lines) > 1 else ""}
-    </text>
-    <text x="0" y="48" font-family="system-ui, -apple-system, sans-serif" font-size="11" fill="{fg_muted}">Önem skoru: <tspan font-weight="700" fill="{fg}">{score_label}</tspan> (doğruluk ölçüsü değildir) · <tspan fill="{fg}">{ind_groups_str}</tspan></text>
-  </g>
-
-  <line x1="40" y1="140" x2="760" y2="140" stroke="{border}" stroke-width="1" />
-
-  <!-- İddialar, her biri kendi kanıt durumuyla -->
-  {"".join(claim_svg_elements)}
-
-  <!-- Ek Bilgi (1:1 ise) -->
-  {extra_section}
-
-  <!-- Alt Bilgi / Provenance -->
-  <g transform="translate(40, {footer_y})">
-    <line x1="0" y1="-14" x2="720" y2="-14" stroke="{border}" stroke-width="1" />
-    <text font-family="system-ui, -apple-system, sans-serif" font-size="11" fill="{fg_subtle}">Özet <tspan font-family="ui-monospace, monospace">{sha_fingerprint}</tspan> · {src_str}</text>
-    <text x="720" y="0" text-anchor="end" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="{accent}">PolitikDesk #{ev.get("id", "")}</text>
-  </g>
-</svg>"""
-    return svg
+        parts.append(sc.text(40, foot - 92, "Kapsam ve kaynaklar", size=16, weight=700))
+        parts.append(sc.text(40, foot - 66, coverage_text(ev, articles), size=14, fill=sc.MUTED))
+        parts.append(sc.text(40, foot - 44, sources, size=14, fill=sc.MUTED))
+    else:
+        parts.append(sc.text(40, foot - 22, sources, size=13, fill=sc.MUTED))
+    parts.append(sc.text(760, foot - 22, more, size=13, weight=600, fill=sc.MUTED, anchor="end"))
+    parts.append(sc.text(40, foot, f"İçerik özeti {fingerprint}", size=12, fill=sc.SUBTLE))
+    parts.append(sc.text(760, foot, f"Olay {ev.get('id', '')}", size=12, fill=sc.SUBTLE, anchor="end"))
+    return sc.frame(width, height, "".join(parts))
 
 
 @router.get("/events/{event_id}/evidence-card.svg")

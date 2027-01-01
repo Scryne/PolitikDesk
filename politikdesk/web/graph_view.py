@@ -365,7 +365,9 @@ _GRAPH_JS = """
     var gap = n.size + 5;
     var spots = [[n.x + gap, n.y + 4], [n.x - gap - w, n.y + 4],
       [n.x - w / 2, n.y + gap + 11], [n.x - w / 2, n.y - gap - 2]];
+    var left = -panX / scale, right = (width - panX) / scale;
     var free = spots.find(function(s) {
+      if (s[0] < left || s[0] + w > right) return false;
       return !placed.some(function(b) {
         return s[0] < b[2] && s[0] + w > b[0] && s[1] - 11 < b[3] && s[1] + 4 > b[1];
       });
@@ -373,6 +375,9 @@ _GRAPH_JS = """
     placed.push([free[0], free[1] - 11, free[0] + w, free[1] + 4]);
     return free;
   }
+
+  // Tuval, yazı tipi inmeden çizilirse sistem yazısında kalır.
+  document.fonts.ready.then(function() { render(); });
 
   function render() {
     if (!ctx || !simNodes.length) return;
@@ -385,6 +390,7 @@ _GRAPH_JS = """
     ctx.translate(panX, panY);
     ctx.scale(scale, scale);
 
+    var edgeLabels = [];
     // 1. Kenarlar (Links)
     for (var i = 0; i < simLinks.length; i++) {
       var link = simLinks[i];
@@ -403,13 +409,7 @@ _GRAPH_JS = """
       if (link.label && scale > 0.75) {
         var mx = (link.source.x + link.target.x) / 2;
         var my = (link.source.y + link.target.y) / 2;
-        ctx.font = '11px ' + family;
-        ctx.setLineDash([]);
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = halo;
-        ctx.strokeText(link.label, mx + 4, my - 4);
-        ctx.fillStyle = fgMuted;
-        ctx.fillText(link.label, mx + 4, my - 4);
+        edgeLabels.push([link.label, mx, my]);
       }
     }
 
@@ -436,6 +436,26 @@ _GRAPH_JS = """
       ctx.fillStyle = fg;
       ctx.fillText(n.label, spot[0], spot[1]);
     }
+
+    // 3. Bağ adları en son: düğüm adının üstüne binecek olan yazılmaz, seçince yanda okunur.
+    ctx.font = '11px ' + family;
+    edgeLabels.forEach(function(e) {
+      var w = ctx.measureText(e[0]).width;
+      var spot = [[6, 4], [-w - 6, 4], [6, -12], [-w - 6, 18]].map(function(d) {
+        return [e[1] + d[0], e[2] + d[1]];
+      }).find(function(s) {
+        return !placed.some(function(b) {
+          return s[0] < b[2] && s[0] + w > b[0] && s[1] - 10 < b[3] && s[1] + 3 > b[1];
+        });
+      });
+      if (!spot) return;
+      placed.push([spot[0], spot[1] - 10, spot[0] + w, spot[1] + 3]);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = halo;
+      ctx.strokeText(e[0], spot[0], spot[1]);
+      ctx.fillStyle = fgMuted;
+      ctx.fillText(e[0], spot[0], spot[1]);
+    });
     ctx.restore();
   }
 

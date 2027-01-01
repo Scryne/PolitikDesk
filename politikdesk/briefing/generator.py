@@ -58,7 +58,7 @@ SLOT_WINDOW_HOURS: Final[dict[str, int]] = {"morning": 12, "evening": 12}
 #
 # Emoji neden kalktı: görünümü e-posta istemcisinden istemciye değişir,
 # renk token'ı almaz ve ekran okuyucuda "yeşil daire" diye okunur — durumu
-# değil, şekli (DESIGN.md Bölüm 13.4). HTML gövdede rozet artık
+# değil, şekli (DESIGN.md “Do's and Don'ts”). HTML gövdede rozet artık
 # `renderer._status_dot()` ile token renginde bir nokta + BU METİN.
 STATUS_TEXT: Final[dict[str, str]] = {
     "strongly_corroborated": "güçlü teyitli",
@@ -70,9 +70,9 @@ STATUS_TEXT: Final[dict[str, str]] = {
 }
 
 EVENT_STATUS_TEXT: Final[dict[str, str]] = {
-    "developing": "GELİŞİYOR",
-    "settled": "OTURDU",
-    "contradicted": "ÇELİŞKİLİ",
+    "developing": "gelişiyor",
+    "settled": "oturdu",
+    "contradicted": "çelişkili",
 }
 
 

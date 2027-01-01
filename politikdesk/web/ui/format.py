@@ -1,4 +1,4 @@
-"""Türkçe biçimlendirme (DESIGN.md Ek B.1, Ek B.3).
+"""Türkçe biçimlendirme (DESIGN.md “Language”).
 
 Arayüzde geçen **hiçbir sayı, tarih veya oran elle biçimlendirilmez.**
 `f"{v:.1f}%"` her seferinde yanlış çıkar: ondalık ayırıcı nokta olur,
@@ -69,7 +69,7 @@ def compact(value: float | int | None) -> str:
     """`1_240_000` → `1,2 mn` · `184_392` → `184 b`.
 
     Kısaltmalar Türkçedir: `b` (bin), `mn` (milyon), `mr` (milyar).
-    `K`/`M` yazmak Ek B.1 ihlalidir.
+    `K`/`M` yazmak “Language” ihlalidir.
     """
     if value is None:
         return EMPTY
@@ -85,10 +85,10 @@ def compact(value: float | int | None) -> str:
 def money(value: float | None, decimals: int = 2) -> str:
     """`1234.5` → `₺1.234,56`.
 
-    Not: birim sayıdan **daha küçük ve muted** gösterilmelidir (Bölüm 6.5);
+    Not: birim sayıdan **daha küçük ve muted** gösterilmelidir (“Typography”);
     onu çağıran taraf yapar — bu fonksiyon düz metin döner.
 
-    Bu üründe henüz para gösteren bir ekran yok; fonksiyon Ek B.1'in
+    Bu üründe henüz para gösteren bir ekran yok; fonksiyon “Language”'in
     biçimini TEK YERDE sabitlemek için duruyor, ilk tutar ekrana çıktığında
     doğru biçim aranmasın diye.
     """
@@ -106,7 +106,7 @@ def _as_datetime(value: Any) -> datetime | None:
     """
     if isinstance(value, str) and value.strip():
         # Servis katmanı bazı tarihleri `isoformat()` dizesi olarak taşır (vaat kütüğü);
-        # onlar `2026-11-10` diye ham ISO basılıyordu (Ek B.1: `10 Kas 2026`).
+        # onlar `2026-11-10` diye ham ISO basılıyordu (“Language”: `10 Kas 2026`).
         try:
             value = datetime.fromisoformat(value.strip())
         except ValueError:
@@ -153,7 +153,7 @@ def date_time(value: Any) -> str:
 def precise(value: Any) -> str:
     """`Per, 25 Temmuz 2026 14:32` — `title` özniteliği için tam tarih.
 
-    Bölüm 8.3: göreli zaman gösteren her hücrenin `title`'ında tam tarih
+    “Components”: göreli zaman gösteren her hücrenin `title`'ında tam tarih
     bulunur. Göreli zaman okunaklıdır ama denetlenebilir değildir.
     """
     moment = _as_datetime(value)
@@ -284,7 +284,7 @@ def period_label(period: str | None) -> str:
         return text
 
     # Günlük seriler (`2026-08-19`) ve Ulusal Veri Yayımlama Takvimi'nin
-    # referans dönemi (`20-08-2026`) üç parçalı gelir. Ek B.1: Türkçe
+    # referans dönemi (`20-08-2026`) üç parçalı gelir. “Language”: Türkçe
     # tarih `GG.AA.YYYY`'dir; ham ISO tarihi ekrana çıkamaz.
     parcalar = text.split("-")
     if len(parcalar) == 3 and all(p.isdigit() for p in parcalar):

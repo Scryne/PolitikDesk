@@ -30,7 +30,7 @@
 
 ---
 
-![Olay sayfası: ne biliyoruz, ne bilmiyoruz ve her iddianın kanıt durumu](docs/screenshots/olay.webp)
+![Gündem masası: ortada haberler, sağda seçili haberin kanıtı](docs/screenshots/gundem.webp)
 
 ---
 
@@ -235,19 +235,24 @@ make sync                     # sonra http://localhost:8000/feed
 
 | Sayfa Adresi | Açıklama ve İşlev |
 |---|---|
-| `http://localhost:8000/feed` | **Gündem Masası:** Önem sırasına göre olay akışı |
+| `http://localhost:8000/feed` | **Gündem Masası:** Ortada haber listesi, sağda seçili haberin kanıtı ve tweet taslağı, altta günün özeti |
 | `http://localhost:8000/war-room` | **Kumanda Odası:** Canlı gündem radarı, kritik kırılmalar ve resmî gösterge şeridi |
 | `http://localhost:8000/accountability` | **Hesap Sor:** Vaat, icraat ve Sayıştay denetim bulgusu takip tablosu |
 | `http://localhost:8000/promises` | **Siyasi Vaatler:** Taahhütler ve gerçekleşme oranları |
 | `http://localhost:8000/memory` | **Siyasi Hafıza:** Aktör ilişkileri, geçmiş beyanlar ve zıtlıklar |
 | `http://localhost:8000/archive` | **İçerik Arşivi:** Üretilen editoryal taslaklar ve geçmiş analizler |
 | `http://localhost:8000/graph` | **İlişki Grafı:** Olaylar arası bağlar, tablo görünümüyle birlikte |
-| `http://localhost:8000/briefing/{tarih}` | **Gündem Brifingi:** Sabah (08:30) ve akşam (18:30) özetleri |
+| `http://localhost:8000/briefing/{tarih}` | **Gündem Brifingi:** Sabah (08:00) ve akşam (20:00) özetleri |
+| `http://localhost:8000/memory/compare` | **Söylem Karşılaştır:** Bir aktörün iki dönemdeki beyanları yan yana |
+| `http://localhost:8000/admin/review/` | **Denetim Kuyruğu:** Belirsiz kümeleme kararları; olay birleştirme, bölme ve geri alma |
+| `http://localhost:8000/admin/sources-view` | **Kaynak Bakımı:** Kaynağın akışı, toplama izni, aç/kapat ve elle bağlantı ekleme |
+| `http://localhost:8000/admin/calendar/` | **Beklenen Gelişmeler:** Kurumların ilan ettiği yayınlar ve bağlandıkları olaylar |
+| `http://localhost:8000/onboarding/profile` | **Editoryal Kimlik:** Taslakların ton ve biçim tercihleri |
 | `http://localhost:8000/admin/` | **Sağlık Panosu:** Kaynak durumu, pipeline aşamaları ve bütçe sayacı |
 
 ### Programatik REST API
 
-* `GET /api/events/{id}/evidence-card` — Yapılandırılmış sosyal medya kanıt kartı JSON çıktısı.
+* `GET /api/events/{id}/evidence-card` — Kanıt kartının verisi (JSON); görseli `evidence-card.svg`, kare hâli `?ratio=1:1`.
 * `GET /api/events/{id}/export?format=…` — Tek olayın 11 kanala dışa aktarımı: `markdown`, `text`,
   `json`, `svg`, `x_thread`, `bluesky`, `mastodon`, `linkedin`, `instant` (Telegram/WhatsApp),
   `newsletter` (Substack), `podcast`. Her biçim yalnızca **metin üretir**; gönderme eylemi
@@ -308,7 +313,7 @@ disiplin geliştirme sürecine de uygulandı:
 
 | | |
 |---|---|
-| ![Gündem](docs/screenshots/gundem.webp) | ![Olay ve kanıt](docs/screenshots/olay.webp) |
+| ![Olay ve kanıt](docs/screenshots/olay.webp) | ![Kaynak bakımı](docs/screenshots/kaynak.webp) |
 | ![Kumanda odası](docs/screenshots/kumanda.webp) | ![Siyasi hafıza](docs/screenshots/hafiza.webp) |
 
 ---

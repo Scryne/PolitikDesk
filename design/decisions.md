@@ -1,6 +1,6 @@
 # Tasarım kararları günlüğü
 
-> `DESIGN.md` Bölüm 14.4. Bu dosya bir sonraki oturumda **okunur** — aynı
+> 2027-01-01 öncesi kayıtlardaki "Bölüm" ve "Ek" numaraları eski `DESIGN.md`'ye aittir. Bu dosya bir sonraki oturumda **okunur** — aynı
 > hata iki kez yapılmasın diye. Her UI görevinin sonunda güncellenir.
 
 ---
@@ -838,3 +838,20 @@ Yeni görsel yön açılmadı; `DESIGN.md` değişmedi. Eklenen parçalar mevcut
 - **Gündem "devamı"**: ilk sayfadan sonrasına ulaşan düğme.
 - **Mobil menü**: kapalıyken `visibility:hidden`; klavye odağı görünmeyen bağlantılara gitmiyor.
 - **Açık:** 390 px'te taslak ekranının gezinti izi üst çubuktan taşıyor; yön seçimiyle birlikte ele alınacak.
+
+## 2027-01-01 · arayüz baştan: gündem masası
+
+**Yön.** Üç taslak elendi (fikir öne çıkıyor, masa boş kalıyordu). Seçilen: koyu, dolu, tek ekranda iş bitiren
+masa. Ortada haber listesi, sağda seçili haberin bilgileri, kaynakları ve tweeti, altta günün özeti.
+
+**Korunan.** Bütün sayfalar, adresler, kısayollar ve uçlar. Yeni ekran: kaynak bakımı. Denetim kuyruğuna bölme ve
+geri alma eklendi; ikisinin de ucu vardı, düğmesi yoktu.
+
+**Yolda bulunan hatalar.**
+- Arşiv ve "Hesap sor" kartları kanıta bağlı kaydı "doğrulanmamış" işaretiyle çiziyordu: bileşen ton adını tanımıyordu.
+- Gündemde arama yapınca X, C ve Enter başka habere uygulanabiliyordu: sıra görünen satırlara göre güncellenmiyordu.
+- Komut paletinde ilk harfler sayfanın kısayollarına düşüyordu.
+- Çevrimdışı ekran hiç açılmıyordu: hizmet çalışanının kapsamı `/static/` altında kalıyordu.
+- Paylaşılan kart, göstermediği çelişkili iddiayı söylemiyordu.
+
+**Yazı.** Eş genişlikli rakam Schibsted Grotesk'te virgülün çevresini açıyor ("0 , 8"); tablolar orantılı rakam kullanır.

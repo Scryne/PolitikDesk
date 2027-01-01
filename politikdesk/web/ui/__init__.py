@@ -4,9 +4,9 @@
 tokens.py       renk/spacing/radius/tipografi — TEK KAYNAK, ham hex yalnız burada
 css.py          stylesheet, tokens.py'den TÜRETİLİR
 icons.py        lucide satır içi SVG — tek set, emoji yok
-format.py       Türkçe sayı/tarih/para biçimlendirme (Ek B)
+format.py       Türkçe sayı/tarih/para biçimlendirme (“Language”)
 keys.py         klavye kısayolu sözleşmesi — beyan ↔ uygulama ↔ görünen
-components.py   Bölüm 8 bileşen spesifikasyonları
+components.py   “Components” bileşen spesifikasyonları
 charts.py       satır içi SVG grafik (kütüphane yok)
 shell.py        sidebar + topbar + tema anahtarı; TÜM sayfalar bunu kullanır
 ```

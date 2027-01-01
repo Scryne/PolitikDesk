@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import pytest
 
+from politikdesk.admin.events import review_dashboard
 from politikdesk.clustering.centroid import drift, recompute
 from politikdesk.clustering.merger import (
     MergeError,
     merge_events,
     resolve_review,
+    reversible_actions,
     review_queue,
     split_event,
     undo_merge,
@@ -337,3 +339,39 @@ def test_merge_and_undo_reparents_claims(db_conn, fixtures) -> None:  # noqa: AN
         "Geri alma sonrası kaynak iddia kaynağa dönmeli"
     )
     assert target_claims_after_undo == [tgt_claim_id], "Hedefin orijinal iddiası bozulmamalı"
+
+
+# ─────────────────────────────────────── denetim kuyruğundaki ekran
+def _listed(event_id: int) -> bool:
+    return any(r["undone_id"] == event_id for r in reversible_actions(limit=500))
+
+
+def test_reversible_list_follows_undo(fixtures) -> None:  # noqa: ANN001
+    """Yürürlükteki işlem listede durur, geri alınınca düşer."""
+    target, source = fixtures["events"]
+    merge_events(source, target)
+    assert _listed(source)
+    undo_merge(source)
+    assert not _listed(source)
+
+    split = split_event(target, [fixtures["articles"][0]]).new_event_id
+    assert _listed(split)
+    undo_split(split)
+    assert not _listed(split)
+
+
+def test_review_screen_offers_split_and_undo(fixtures) -> None:  # noqa: ANN001
+    target, source = fixtures["events"]
+    merge_events(source, target)
+    html = review_dashboard(bol=target)
+    for article_id in fixtures["articles"]:
+        assert f'type="checkbox" value="{article_id}"' in html
+    assert f'data-pd-args="[&quot;merge&quot;,{source}]"' in html.replace(", ", ",")
+    # Her üç yazma eylemi önce sorar.
+    script = html[html.index("async function pdMerge") :]
+    assert script.count("await window.pdAsk(") >= 3
+    undo_merge(source)
+
+
+def test_review_screen_survives_unknown_event() -> None:
+    assert "numaralı olay yok" in review_dashboard(bol=2_000_000_000)

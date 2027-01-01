@@ -157,7 +157,7 @@ def _facts_line(summary: dict[str, Any], rows: list[dict[str, Any]]) -> str:
         parts.append(f'<a href="/feed?f=pending"><b>{fmt.number(weak)}</b> iddia teyit bekliyor</a>')
     parts.append(
         '<span id="pd-refreshed" aria-live="polite">'
-        f"Yeni gelişme {fmt.plural_count(REFRESH_SECONDS, 'saniyede')} bir denetlenir</span>"
+        "</span>"
     )
     return f'<div class="feed-facts">{"".join(parts)}</div>'
 
@@ -320,9 +320,13 @@ def _discovery_bar(
         limit=limit,
     )
 
+    def chip_url(arg: str, key: str) -> str:
+        changed: dict[str, Any] = {arg: key}
+        return link(**changed)
+
     def group(name: str, arg: str, options: tuple[tuple[str, str], ...], selected: str) -> str:
         chips = "".join(
-            f'<a class="feed-chip{" active" if key == selected else ""}" href="{esc(link(**{arg: key}))}"'
+            f'<a class="feed-chip{" active" if key == selected else ""}" href="{esc(chip_url(arg, key))}"'
             f'{" aria-current=\"true\"" if key == selected else ""}>{esc(label)}</a>'
             for key, label in options
         )
@@ -409,7 +413,7 @@ def feed_page(
         f'<option value="{s.id}"{" selected" if source == s.id else ""}>{esc(s.name)}</option>'
         for s in sources_list
     )
-    chosen = {
+    chosen: dict[str, Any] = {
         "selected_sort": selected_sort,
         "selected_f": selected_f,
         "selected_cat": selected_cat,

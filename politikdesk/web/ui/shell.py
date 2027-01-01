@@ -45,6 +45,7 @@ NAV: Final[tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...]] = (
         (
             ("/admin/", "Boru hattı", "pipeline"),
             ("/admin/review/", "Denetim kuyruğu", "review"),
+            ("/admin/sources-view", "Kaynak bakımı", "link"),
             ("/admin/calendar/", "Beklenen gelişmeler", "calendar"),
             ("/admin/metrics", "Metrikler", "metrics"),
         ),
@@ -242,10 +243,10 @@ window.pdAsk = function(opts) {
 };
 
 // Yazan düğmelerin ortak yolu: kilitle, gönder, hata olursa söyle ve kilidi aç.
-window.pdPost = async function(btn, url, failText, payload) {
+window.pdPost = async function(btn, url, failText, payload, method) {
   btn.disabled = true;
   try {
-    var opts = {method: 'POST'};
+    var opts = {method: method || 'POST'};
     if (payload !== undefined) {
       opts.headers = {'Content-Type': 'application/json'};
       opts.body = JSON.stringify(payload);
@@ -544,7 +545,7 @@ _CMD_JS = """
     dialog.classList.add('open');
     input.value = '';
     renderItems(DEFAULT_ITEMS);
-    setTimeout(function(){ input.focus(); }, 50);
+    input.focus();  // gecikince ilk harfler sayfanın kısayollarına düşüyordu
   }
 
   function closeDialog(){
@@ -749,7 +750,7 @@ def page(
     # bölünürdü. Tablo dağıtıcıdan ÖNCE gelir; dağıtıcı onu okur.
     _SW_REGISTER_JS = (
         "if('serviceWorker' in navigator){window.addEventListener('load',function(){"
-        "navigator.serviceWorker.register('/static/sw.js').catch(function(){});});}"
+        "navigator.serviceWorker.register('/static/sw.js',{scope:'/'}).catch(function(){});});}"
     )
 
     scripts = "\n".join(

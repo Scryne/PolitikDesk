@@ -25,7 +25,7 @@ indi; ilk sırada sapma ve sessizlik var.
     Expected Events  → `_expected_publications`
 
 Altısı **eşit altı kutu olarak dizilmedi.** Eşit ızgara, DESIGN.md
-Bölüm 13.6'nın "bu kararı herhangi bir panel için de verir miydim?"
+“Do's and Don'ts”'nın "bu kararı herhangi bir panel için de verir miydim?"
 sorusuna "evet" cevabı verir. Sol sütun okunacak (derinlik ister), sağ
 sütun taranacak (tek bakışta biter) şeyleri taşır.
 
@@ -109,7 +109,7 @@ def _war_room_js() -> str:
 # ═══════════════════════════════════════════════ veri toplayıcılar
 #
 # Bu ekran yedi ayrı alt sisteme bakıyor; birinin düşmesi sayfanın tamamını
-# götürmez (Bölüm 10.4: "kısmi hata: yalnızca o widget hata gösterir").
+# götürmez (“States”: "kısmi hata: yalnızca o widget hata gösterir").
 #
 # ⛔ Okunamayan veri `None` döner, boş liste DEĞİL: "0 açık sapma" ile "sapmalar
 # okunamadı" aynı cümle değildir ve ilki yanlış güven verir.
@@ -823,7 +823,7 @@ def war_room_page() -> str:
         else [*geciken, *kacirilan, *susan]
     )
 
-    # Bölüm 8.1: en fazla 4 KPI. Dördü de bu ekranın tek sorusuna
+    # “Components”: en fazla 4 KPI. Dördü de bu ekranın tek sorusuna
     # ("olağandışı olan ne, sırada ne var") doğrudan cevap verir —
     # "toplam olay sayısı" gibi bağlamsız bir sayaç bilerek yok.
     kpis = (

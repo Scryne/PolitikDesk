@@ -33,8 +33,17 @@ from politikdesk.web.ui import (
     status_badge,
     table,
 )
+from politikdesk.web.ui import format as fmt
 
 router = APIRouter(tags=["web"])
+
+
+def _date_text(raw: str) -> str:
+    """`2026-10-19` → `19 Eki 2026`; tarih değilse metin olduğu gibi kalır."""
+    try:
+        return fmt.full_date(datetime.fromisoformat(raw))
+    except ValueError:
+        return raw
 
 
 @router.get("/memory/compare", response_class=HTMLResponse)
@@ -129,19 +138,19 @@ def statement_comparison_page(
         if not result.verdict_available:
             # Kelime kalıbından çıkan kutup da bir hükümdür; kapı kapalıyken yazılmaz.
             polarity_label = "Vaat" if s.stance_polarity == "promise" else "Beyan"
-            return _statement_html(s, "var(--color-border-strong)", polarity_label)
-        polarity_color = "var(--color-strong)" if s.stance_polarity == "support" else ("var(--color-contra)" if s.stance_polarity == "oppose" else "var(--color-accent)")
+            return _statement_html(s, "", polarity_label)
+        tone = {"support": "strong", "oppose": "contra"}.get(s.stance_polarity, "accent")
         polarity_label = "Destek / Savunma" if s.stance_polarity == "support" else ("Karşıtlık / İtiraz" if s.stance_polarity == "oppose" else ("Vaat" if s.stance_polarity == "promise" else "Nötr Beyan"))
-        return _statement_html(s, polarity_color, polarity_label)
+        return _statement_html(s, tone, polarity_label)
 
-    def _statement_html(s, polarity_color: str, polarity_label: str) -> str:  # noqa: ANN001
+    def _statement_html(s, tone: str, polarity_label: str) -> str:  # noqa: ANN001
         return f"""
-        <div class="timeline-item" style="padding:var(--space-3);margin-bottom:var(--space-3);background:var(--color-surface-sunken);border-left:3px solid {polarity_color};border-radius:var(--radius-sm)">
+        <div class="statement">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-1)">
-            <span class="mono subtle" style="font-size:var(--text-xs)">{esc(s.date_str)}</span>
-            <span class="badge" style="font-size:var(--text-xs)">{polarity_label}</span>
+            <span class="subtle" style="font-size:var(--text-xs)">{esc(_date_text(s.date_str))}</span>
+            <span class="badge sm {tone}">{polarity_label}</span>
           </div>
-          <p style="margin:0 0 var(--space-2) 0;font-size:var(--text-sm);font-weight:500;line-height:1.4">“{esc(s.claim_text)}”</p>
+          <p>“{esc(s.claim_text)}”</p>
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:var(--text-xs)" class="subtle">
             <span>{icon("calendar", size=12)} <a href="/event/{s.event_id}" style="color:inherit">{esc(clip(s.event_title, 60))}</a></span>
             <span>{status_badge(s.evidence_status)}</span>

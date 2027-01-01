@@ -1,4 +1,4 @@
-"""İkon seti — lucide, satır içi SVG (DESIGN.md Bölüm 13.4, 13.5).
+"""İkon seti — lucide, satır içi SVG (DESIGN.md “Components”).
 
 **Emoji ikon olarak kullanılmaz.** Eski arayüzde durum rozetleri 🟢🟡🟠🔴⚪
 ile çiziliyordu; bunun üç sorunu vardı ve üçü de somut:
@@ -76,7 +76,7 @@ _PATHS: Final[dict[str, str]] = {
         '<path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/>'
         '<path d="M10 12h4"/>'
     ),
-    # ── Kanıt durumu (Bölüm 8.4 / Spec v3.4 §8.1) ──
+    # ── Kanıt durumu (“Components” / Spec v3.4 §8.1) ──
     # Durumların AYRI SİLUETLERİ var. Renk körlüğünde tek ayırt edici
     # budur ve bu yüzden şekiller bilerek birbirine benzemiyor.
     "status-strong": '<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
@@ -196,12 +196,12 @@ def icon(name: str, size: int = 16, *, label: str | None = None) -> str:
     verilmezse dekoratiftir ve gizlenir. Üçüncü bir seçenek yoktur:
     etiketsiz ve gizlenmemiş bir ikon, okuyucuda "graphic" diye okunur.
 
-    ⚠️ İkon-only bir butonda `label` vermek **zorunludur** (Bölüm 12).
+    ⚠️ İkon-only bir butonda `label` vermek **zorunludur** (“Accessibility”).
     """
     body = _PATHS.get(name)
     if body is None:
         raise KeyError(
-            f"Bilinmeyen ikon: {name!r}. Tek set kuralı (Bölüm 13.5) gereği "
+            f"Bilinmeyen ikon: {name!r}. Tek set kuralı (“Do's and Don'ts”) gereği "
             f"yeni ikon ancak icons.py'ye eklenerek kullanılır."
         )
     a11y = f'role="img" aria-label="{label}"' if label else 'aria-hidden="true" focusable="false"'

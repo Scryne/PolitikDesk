@@ -120,7 +120,7 @@ def banner() -> str:
     if not is_enabled():
         return ""
     # Stil `web/ui/css.py` token'larından gelir; ham hex ve emoji yok
-    # (DESIGN.md Bölüm 5.1, 13.4). Bu blok arayüzün en üstünde durur ve
+    # (DESIGN.md “Colors”). Bu blok arayüzün en üstünde durur ve
     # kabuğun kendi diliyle konuşmalıdır — ayrı görünen bir uyarı,
     # "sistemin bir parçası değil" gibi okunur ve ciddiye alınmaz.
     return (

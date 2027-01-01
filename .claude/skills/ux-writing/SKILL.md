@@ -5,7 +5,7 @@ description: Türkçe arayüz metni — buton, başlık, hata mesajı, boş duru
 
 # Türkçe arayüz metni
 
-`DESIGN.md` Ek B'nin uygulama rehberi. Bu projede tüm arayüz Türkçedir ve
+`DESIGN.md` “Language” başlığının uygulama rehberi. Bu projede tüm arayüz Türkçedir ve
 i18n katmanı yoktur — metin doğrudan koda yazılır, bu yüzden disiplin
 gerektirir.
 

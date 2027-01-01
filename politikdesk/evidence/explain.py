@@ -35,7 +35,7 @@ RULE_TITLES: Final[dict[str, str]] = {
 # Durum adları DÜZ METİNDİR. Eskiden emoji rozet taşıyorlardı; kaldırıldı
 # çünkü bu dizeler ekrana çıkıyor ve emoji görünümü işletim sistemine göre
 # değişir, renk token'ı almaz, ekran okuyucuda "yeşil daire" diye okunur
-# (DESIGN.md Bölüm 13.4, gerekçe: web/ui/icons.py başlığı).
+# (DESIGN.md “Do's and Don'ts”, gerekçe: web/ui/icons.py başlığı).
 #
 # Görsel rozet artık `web/ui/components.status_badge()` tarafından SVG ile
 # çizilir; bu tablo yalnızca ADI verir.

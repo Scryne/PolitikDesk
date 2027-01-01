@@ -328,7 +328,7 @@ def detail_body(row: dict[str, Any], data: dict[str, Any]) -> str:
     event_id = row["id"]
     first = row.get("first_reported_at") or row.get("created_at")
     moment = fmt.local(first) if first else None
-    today = bool(moment) and moment.date() == fmt.local(datetime.now(moment.tzinfo)).date()
+    today = moment is not None and moment.date() == fmt.local(datetime.now(moment.tzinfo)).date()
     first_text = f"{moment:%H:%M}" if moment and today else fmt.day_month(first)
     ready = (
         '<span class="badge strong">Yazıma hazır</span>'

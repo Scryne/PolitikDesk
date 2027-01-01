@@ -126,7 +126,7 @@ def _grounding_panel(grounding: dict[str, Any] | None, is_grounded: bool) -> str
             f"ve alıntı kanıt setinde bulundu.</p>"
             f'<p class="subtle" style="margin:8px 0 0;font-size:var(--text-xs)">'
             f"Denetlenen: {esc(checked)}</p>",
-            title="Grounding",
+            title="Kanıt eşleşmesi",
         )
 
     issues = "".join(
@@ -149,7 +149,7 @@ def _grounding_panel(grounding: dict[str, Any] | None, is_grounded: bool) -> str
         f'<p class="subtle" style="margin:var(--space-4) 0 0;'
         f'font-size:var(--text-xs)">Kayıt silinmedi: kapı G3 koşul 2 bir '
         f"ORANDIR ve düşen taslakları saymazsa anlamını yitirir.</p>",
-        title="Grounding — düştü",
+        title="Kanıt eşleşmesi: bulunamayan var",
     )
 
 
@@ -259,11 +259,7 @@ def draft_page(draft_id: int) -> str:
 <div class="stack">
   {_gate_summary(draft, review)}
 
-  <div class="halves">
-    {_grounding_panel(review["grounding_result"], is_grounded)}
-    {_check_panel(review["check_result"], overridden=bool(draft.get("override_at")))}
-  </div>
-
+  <div class="split"><div class="stack">
   {
         card(
             f'<textarea id="body" maxlength="4000"'
@@ -311,6 +307,10 @@ def draft_page(draft_id: int) -> str:
             title="Yayın köprüsü",
         )
     }
+  </div><div class="stack">
+    {_check_panel(review["check_result"], overridden=bool(draft.get("override_at")))}
+    {_grounding_panel(review["grounding_result"], is_grounded)}
+  </div></div>
 </div>
 """
 
@@ -334,14 +334,14 @@ function updateCounters(){{
   if (wordsEl) wordsEl.textContent = w;
   if (xEl) {{
     if (l <= 280) {{
-      xEl.innerHTML = '<span class="badge strong" style="font-size:11px;height:18px">X (280) Uygun</span>';
+      xEl.innerHTML = '<span class="badge strong" style="font-size:var(--text-xs)">X (280) Uygun</span>';
     }} else {{
-      xEl.innerHTML = '<span class="badge neutral" style="font-size:11px;height:18px">Uzun / Thread (' + Math.ceil(l/280) + ' tweet)</span>';
+      xEl.innerHTML = '<span class="badge neutral" style="font-size:var(--text-xs)">Uzun, zincir (' + Math.ceil(l/280) + ' tweet)</span>';
     }}
   }}
   if (editEl) {{
     if (val !== INITIAL_BODY) {{
-      editEl.innerHTML = '<span class="badge partial" style="font-size:11px;height:18px">Düzenlendi</span>';
+      editEl.innerHTML = '<span class="badge partial" style="font-size:var(--text-xs)">Düzenlendi</span>';
     }} else {{
       editEl.innerHTML = '';
     }}

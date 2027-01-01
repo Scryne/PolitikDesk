@@ -64,7 +64,7 @@ _ORDER = {"off": 0, "no_data": 1, "ok": 2}
 def _value_and_unit(value: float | None, unit: str) -> tuple[str, str]:
     """Değeri ve GÖSTERİLECEK birimi ayrı döner.
 
-    Yüzde metrikleri Türkçede işareti **önde** taşır (`%20`, Ek B.1); ayrıca
+    Yüzde metrikleri Türkçede işareti **önde** taşır (`%20`, “Language”); ayrıca
     bir de arkasına `%` basmak `%20 %` üretiyordu. Birim, sayının içine
     girdiği durumda ayrıca yazılmaz.
     """

@@ -593,6 +593,35 @@ def undo_split(new_event_id: int) -> SplitResult:
     return result
 
 
+def reversible_actions(limit: int = 20) -> list[dict[str, Any]]:
+    """Hâlâ yürürlükte olan, yani geri alınabilecek birleştirme ve bölmeler.
+
+    `undone_id`: geri alma ucuna verilecek olay (birleştirmede kaynak, bölmede yeni olay).
+    """
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT DISTINCT ON (s.undone_id) s.*, u.title AS undone_title, o.title AS other_title
+            FROM (
+                SELECT a.id, a.action, a.created_at,
+                       (a.payload->>(CASE a.action WHEN 'merge_events' THEN 'source_event_id'
+                                                   ELSE 'new_event_id' END))::bigint AS undone_id,
+                       (a.payload->>(CASE a.action WHEN 'merge_events' THEN 'target_event_id'
+                                                   ELSE 'source_event_id' END))::bigint AS other_id,
+                       jsonb_array_length(a.payload->'moved_article_ids') AS article_count
+                FROM audit_log a WHERE a.action IN ('merge_events', 'split_event')
+            ) s
+            JOIN events u ON u.id = s.undone_id
+            JOIN events o ON o.id = s.other_id
+            WHERE (s.action = 'merge_events' AND u.merged_into_id = s.other_id)
+               OR (s.action = 'split_event' AND u.merged_into_id IS NULL)
+            ORDER BY s.undone_id, s.id DESC
+            """
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+    return sorted(rows, key=lambda r: r["id"], reverse=True)[:limit]
+
+
 # ------------------------------------------------------- denetim kuyruğu
 def review_queue(limit: int = 50) -> list[dict[str, Any]]:
     """`needs_review` işaretli olaylar (F2-04)."""

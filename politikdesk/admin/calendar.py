@@ -60,7 +60,7 @@ def calendar_match() -> dict[str, int]:
     return match_pending()
 
 
-# Durum -> (token, etiket). Ham anahtar gösterilmez (Ek B.2 sistem dili).
+# Durum -> (token, etiket). Ham anahtar gösterilmez (“Language” sistem dili).
 # Anahtarlar `scheduled_events.status` kısıtının beş değeridir (migration 0016).
 _STATUS = {
     "pending": ("neutral", "bekliyor"),

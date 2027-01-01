@@ -57,7 +57,7 @@ Dockerfile text eol=lf
 
 # Fontlar ikilidir. Bu depoda eol donusumu acik; bir woff2'ye CRLF
 # donusumu uygulanirsa dosya bozulur ve taraycida sessizce fallback
-# fonta duser (arayuzde iki font karisir — DESIGN.md Bolum 6.1).
+# fonta duser (arayuzde iki font karisir — DESIGN.md “Typography”).
 *.woff2 binary
 *.pem   binary
 *.dump  binary

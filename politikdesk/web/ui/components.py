@@ -1,6 +1,6 @@
-"""Bileşen kitaplığı — DESIGN.md Bölüm 8 spesifikasyonlarının kodu.
+"""Bileşen kitaplığı — DESIGN.md “Components” spesifikasyonlarının kodu.
 
-Bu depoda React/shadcn yok (Ek A); Bölüm 8'in her spesifikasyonu burada bir
+Bu depoda React/shadcn yok; “Components”teki her spesifikasyonu burada bir
 fonksiyondur. Kural: **bir bileşen iki yerde ayrı yazılmaz.** Bir ekranda
 "neredeyse aynı" bir parça gerekiyorsa buraya parametre eklenir, oraya kopya
 yazılmaz.
@@ -205,7 +205,7 @@ def _attrs(**kwargs: Any) -> str:
 
 # ═══════════════════════════════════ 8.4 durum rozeti
 # Spec §8.1'in beş durumu. Etiketler Türkçe ve METİN HER ZAMAN YAZILIR —
-# renk tek başına anlam taşımaz (Bölüm 12, Spec P4).
+# renk tek başına anlam taşımaz (“Accessibility”, Spec P4).
 STATUS_LABELS: dict[str, str] = {
     "strongly_corroborated": "güçlü teyitli",
     "partially_corroborated": "kısmen teyitli",
@@ -216,7 +216,7 @@ STATUS_LABELS: dict[str, str] = {
 }
 
 # Olay ilişkisi türü (`event_relations.relation`). Ekranlar enum'u ham basıyordu
-# ("same_thread", "fulfils"); Ek B.2: sistem dili yasak.
+# ("same_thread", "fulfils"); “Language”: sistem dili yasak.
 RELATION_LABELS: dict[str, str] = {
     "same_thread": "aynı gelişme akışı",
     "precedes": "öncesi",
@@ -285,7 +285,7 @@ TIER_LABELS: dict[int, str] = {
 
 
 def status_badge(status: str, *, size: int = 13) -> str:
-    """Kanıt durumu rozeti (Bölüm 8.4).
+    """Kanıt durumu rozeti (“Components”).
 
     radius 6px — pill DEĞİL. İkon + metin birlikte; ikon renk körlüğünde
     ayırt edici siluet sağlar, metin ekran okuyucuya anlamı verir.
@@ -334,12 +334,12 @@ def page_head(
 
 
 def card(body: str, *, title: str = "", actions: str = "", cls: str = "") -> str:
-    """Panel kartı (Bölüm 5.5) — 1px border, GÖLGE YOK.
+    """Panel kartı (“Colors”) — 1px border, GÖLGE YOK.
 
     Başlık `h2` + `.h3` olarak üretilir: **seviye semantik, boyut görsel**
     karardır. Kart, sayfanın `h1`inden sonraki ilk bölümdür; `h3` yazmak
     `h2`yi atlıyordu ve Lighthouse `heading-order` denetimi altı ekranda
-    birden düşüyordu (20 Ağustos 2026 ölçümü, DESIGN.md Bölüm 12:
+    birden düşüyordu (20 Ağustos 2026 ölçümü, DESIGN.md “Accessibility”:
     "başlık seviyeleri atlanmaz"). `.h3` sınıfı boyutu korur —
     özgüllüğü (0,1,0) `h2` elementinden (0,0,1) yüksektir.
     """
@@ -353,7 +353,7 @@ def card(body: str, *, title: str = "", actions: str = "", cls: str = "") -> str
 
 
 def source_pill(name: str, tier: int | None = None, *, url: str = "") -> str:
-    """Kaynak hapı (Bölüm 8.5) — T1-T4 katman rozeti ile birlikte."""
+    """Kaynak hapı (“Components”) — T1-T4 katman rozeti ile birlikte."""
     t_html = tier_badge(tier) if tier else ""
     esc_name = esc(name)
     content = f"{t_html}<span>{esc_name}</span>"
@@ -382,7 +382,7 @@ def kpi(
     higher_is_better: bool = True,
     icon_name: str | None = None,
 ) -> str:
-    """Bölüm 8.1 varyant A: etiket → değer → delta. Sıra değişmez.
+    """“Components” varyant A: etiket → değer → delta. Sıra değişmez.
 
     `higher_is_better` delta rengini belirler: renk **iyi/kötü**yü anlatır,
     artış/azalışı değil. "Teyitsiz iddia sayısı arttı" kırmızıdır.
@@ -496,7 +496,9 @@ def ruled(status: str, body: str, *, cls: str = "") -> str:
     cetvel **kesikli** çizilir — renk körlüğünde ayrımı renk değil desen
     taşır.
     """
-    token = STATUS_TOKEN.get(status, "unverified")
+    # Arşiv ve hesap ekranları kanıt durumu değil doğrudan ton adı ("strong") verir.
+    known = status in STATUS_TOKEN.values()
+    token = status if known else STATUS_TOKEN.get(status, "unverified")
     return f'<div class="ruled {token} {cls}">{body}</div>'
 
 
@@ -510,7 +512,7 @@ def table(
 ) -> str:
     """`headers`: (etiket, sınıf) çiftleri — sınıf `"num"` ise sağa hizalı.
 
-    `cards_on_mobile`: Bölüm 7.4 gereği varsayılan **açık**. Tablo mobilde
+    `cards_on_mobile`: “Layout” gereği varsayılan **açık**. Tablo mobilde
     yatay kaydırmaya bırakılmaz, satırlar karta döner.
     """
     body = "".join(rows)
@@ -530,7 +532,7 @@ def cell(content: str, *, label: str, cls: str = "") -> str:
 
 
 def relative_time(value: Any) -> str:
-    """Göreli zaman + `title`'da tam tarih (Bölüm 8.3)."""
+    """Göreli zaman + `title`'da tam tarih (“Components”)."""
     return f'<span class="when" title="{esc(fmt.precise(value))}">{esc(fmt.relative(value))}</span>'
 
 
@@ -581,10 +583,10 @@ def button(
     id_: str | None = None,
     small: bool = False,
 ) -> str:
-    """Bölüm 8.5. Sayfada **tek** `variant="primary"` bulunur.
+    """“Components”. Sayfada **tek** `variant="primary"` bulunur.
 
     İkon-only buton (`label=""`) için `title` zorunludur — `aria-label`
-    olarak da basılır (Bölüm 12).
+    olarak da basılır (“Accessibility”).
 
     `action` / `action_args`: tıklamada çalışacak eylem (Faz 7). Eskiden
     `onclick=` bir JavaScript İFADESİ alıyordu; artık kayıt defterindeki bir
@@ -612,7 +614,7 @@ def button(
 
 
 def chip(label: str, href: str, *, active: bool = False, icon_name: str | None = None) -> str:
-    """Filtre çipi (Bölüm 8.10). Aktif çip görsel olarak AYRIŞIR."""
+    """Filtre çipi (“Components”). Aktif çip görsel olarak AYRIŞIR."""
     graphic = icon(icon_name, 14) if icon_name else ""
     return (
         f'<a class="chip" href="{esc(href)}" aria-pressed="{str(active).lower()}">'

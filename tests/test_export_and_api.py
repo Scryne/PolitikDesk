@@ -150,8 +150,8 @@ def test_export_event_svg_and_card_endpoint():
         assert res_export.status_code == 200
         assert "image/svg+xml" in res_export.headers["content-type"]
         assert "<svg" in res_export.text
-        assert "POLİTİKDESK" in res_export.text
-        assert "GÜÇLÜ TEYİTLİ" in res_export.text
+        assert "PolitikDesk" in res_export.text
+        assert "Güçlü teyitli" in res_export.text
 
         # 2. /evidence-card.svg (16:9 landscape default)
         res_card = client.get("/api/events/5/evidence-card.svg")
@@ -165,4 +165,4 @@ def test_export_event_svg_and_card_endpoint():
         res_card_square = client.get("/api/events/5/evidence-card.svg?ratio=1:1")
         assert res_card_square.status_code == 200
         assert 'viewBox="0 0 800 800"' in res_card_square.text
-        assert "KAPSAM VE KAYNAKLAR" in res_card_square.text
+        assert "Kapsam ve kaynaklar" in res_card_square.text

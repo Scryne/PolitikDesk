@@ -107,7 +107,7 @@ def _tldr(claims: list[dict[str, Any]]) -> str:
         f'<p class="subtle" style="margin:12px 0 0;font-size:var(--text-xs)">'
         f"Özet yalnızca teyit edilmiş iddialardan kurulur; bir model tarafından "
         f"yeniden yazılmaz.</p>",
-        title="TL;DR Doğrulanmış Özet",
+        title="Doğrulanmış özet",
         actions=copy_action,
     )
 
@@ -733,8 +733,10 @@ def event_page(event_id: int) -> str | Response:
         f'<div class="row tight">'
         f'<button class="btn sm ghost" type="button"{action_attrs("copy-dossier")} title="Kanıt dosyasını kopyala">'
         f'{icon("copy", 13)}<span>Metin Kopyala</span></button>'
-        f'<a class="btn sm ghost" href="/api/events/{event_id}/evidence-card.svg" target="_blank" rel="noopener noreferrer" title="SVG Kanıt Kartını Gör / İndir">'
+        f'<a class="btn sm ghost" href="/api/events/{event_id}/evidence-card.svg" target="_blank" rel="noopener noreferrer" title="Yatay kanıt kartını aç (16:9)">'
         f'{icon("download", 13)}<span>SVG Kart</span></a>'
+        f'<a class="btn sm ghost" href="/api/events/{event_id}/evidence-card.svg?ratio=1:1" target="_blank" rel="noopener noreferrer" title="Kare kanıt kartını aç (1:1)">'
+        f'{icon("grid", 13)}<span>Kare kart</span></a>'
         f'<a class="btn sm ghost" href="/api/events/{event_id}/export?format=markdown" target="_blank" rel="noopener noreferrer" title="Markdown Olarak İndir">'
         f'{icon("external", 13)}<span>Markdown</span></a>'
         f'{button("Anladım", icon_name="check", action="understood")}'

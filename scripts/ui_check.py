@@ -1,8 +1,7 @@
-"""Görsel doğrulama döngüsü — DESIGN.md Bölüm 14'ün koşturulabilir hâli.
+"""Görsel doğrulama döngüsü — DESIGN.md'deki ekran denetiminin koşturulabilir hâli.
 
-**Neden bir betik, neden elle bakış değil:** Bölüm 14 "ajan kendi çıktısını
-görmeden görev bitmez" der ve dört viewport'ta screenshot ister. Elle
-bakışın yakalayamadığı iki şey var ve ikisi de DoD maddesi:
+**Neden bir betik, neden elle bakış değil:** değişen ekrana dört genişlikte bakılır. Elle
+bakışın yakalayamadığı iki şey var:
 
   * **Yatay taşma** (`scrollWidth > clientWidth`). Bir ekran görüntüsünde
     taşma "sağda bir şey kesilmiş" gibi görünür ve kolayca "öyle
@@ -33,7 +32,7 @@ SHOTS_DIR = REPO_ROOT / "design" / "shots"
 # 4 viewport = 48 istek, yani denetim turuna sebepsiz ~1,5 dakika.
 BASE_URL = "http://127.0.0.1:8000"
 
-# Bölüm 14.2'nin zorunlu viewport'ları.
+# Telefon, tablet, dizüstü, geniş ekran.
 VIEWPORTS: tuple[tuple[str, int, int], ...] = (
     ("mobil", 375, 812),
     ("tablet", 768, 1024),
@@ -41,15 +40,16 @@ VIEWPORTS: tuple[tuple[str, int, int], ...] = (
     ("genis", 1920, 1080),
 )
 
-# Depodaki her ekran (12 ekran · FAZ 12.2, Faz 8.1'de kumanda odası eklendi:
-# denetlenmeyen sayfa bozulur ve o ekran denetim listesinde YOKTU). Yeni
-# sayfa açan buraya bir satır
+# Depodaki her ekran. Yeni sayfa açan buraya bir satır
 # ekler; eklemeyen sayfa denetlenmez ve denetlenmeyen sayfa bozulur.
 PAGES: tuple[tuple[str, str], ...] = (
     ("gundem", "/feed"),
     ("kumanda-odasi", "/war-room"),
     ("brifingler", "/briefing"),
     ("editoryal-kimlik", "/onboarding/profile"),
+    ("kaynak-bakimi", "/admin/sources-view"),
+    ("karsilastirma", "/memory/compare"),
+    ("iliski-grafi", "/graph"),
     ("boru-hatti", "/admin/"),
     ("metrikler", "/admin/metrics"),
     ("denetim-kuyrugu", "/admin/review/"),
@@ -107,7 +107,7 @@ class _ErrorCollector:
 
     Uyarılar da toplanır, yalnız hatalar değil: React key uyarısı, kırık
     kaynak uyarısı ve `preload` uyarısı ekranda iz bırakmaz ama bir
-    sorunun habercisidir (DESIGN.md Bölüm 14.3: "0 hata, 0 uyarı").
+    sorunun habercisidir (hedef: 0 hata, 0 uyarı).
     """
 
     def __init__(self) -> None:
@@ -131,7 +131,7 @@ class _ErrorCollector:
 def main() -> int:
     from playwright.sync_api import sync_playwright
 
-    parser = argparse.ArgumentParser(description="DESIGN.md Bölüm 14 denetimi")
+    parser = argparse.ArgumentParser(description="Ekran denetimi: taşma ve konsol")
     parser.add_argument("--only", help="tek bir yol denetle (ör. /feed)")
     parser.add_argument("--shots", action="store_true", help="screenshot da al")
     parser.add_argument("--theme", default="dark", choices=["dark", "light"])

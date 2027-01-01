@@ -1,44 +1,22 @@
 # CLAUDE.md — PolitikDesk
 
-## Frontend kuralları — ATLANAMAZ
+## Arayüz
 
-UI/frontend içeren HER görevde, kod yazmadan önce `DESIGN.md` dosyasını baştan
-sona oku ve `design/refs/README.md` içindeki referans notlarını incele.
+Arayüze dokunan her işten önce `DESIGN.md` okunur; iş bitince karar `design/decisions.md`'ye yazılır.
+Arayüz `politikdesk/web/ui/` altında sunucu tarafında üretilir, npm ve şablon motoru yoktur
+(gerekçe: `docs/karar-itirazlari.md` İtiraz-8).
 
-- DESIGN.md Bölüm 13 (Anti-slop) ve Bölüm 14 (Görsel doğrulama döngüsü)
-  atlanamaz.
-- Görev, Bölüm 15'teki Definition of Done listesi doldurulmadan "bitti"
-  sayılmaz.
-- Her UI görevinin sonunda `design/decisions.md` güncellenir.
-
-### Bu projede uygulama katmanı: Tailwind/React değil, Python + HTML
-
-DESIGN.md **Ek A** geçerlidir: dosyanın tamamı bağlayıcıdır, yalnızca uygulama
-katmanı farklıdır. Arayüz `politikdesk/web/ui/` altında sunucu tarafında
-üretilir (karar gerekçesi: `docs/karar-itirazlari.md` İtiraz-8).
-
-| DESIGN.md diyor | Bu projede karşılığı |
+| İş | Yeri |
 |---|---|
-| `@theme` bloğu / `tailwind.config` | `politikdesk/web/ui/tokens.py` — **tek kaynak** |
-| shadcn bileşeni | `politikdesk/web/ui/components.py` — Bölüm 8 spec'leri |
-| `lucide-react` | `politikdesk/web/ui/icons.py` — satır içi SVG, tek set |
-| `Intl.NumberFormat('tr-TR')` | `politikdesk/web/ui/format.py` |
+| Renk, ölçü, yazı | `web/ui/tokens.py` (tek kaynak; başka yerde ham renk kodu yazılmaz, testi var) |
+| Stil | `web/ui/css.py` |
+| Bileşen, ikon, biçimlendirme | `web/ui/components.py`, `icons.py`, `format.py` |
+| Sayfa çatısı, menü, komut paleti | `web/ui/shell.py` |
+| Gündem masası | `web/feed.py` (liste), `feed_detail.py` (sağdaki ayrıntı), `feed_side.py` (alttaki kutular), `feed_js.py` |
+| Paylaşım kartları | `web/svg_card.py` |
 
-**Ham hex / ham px yasağı burada da geçerlidir.** `tokens.py` dışında hiçbir
-`.py` dosyasında `#rrggbb` bulunmaz; denetimi `tests/test_design_tokens.py`
-yapar ve CI adımıdır.
-
-### MCP
-
-`.mcp.json` yalnızca **chrome-devtools** tanımlar — DESIGN.md Bölüm 2.1'in
-"zorunlu üçlüsü"nden diğer ikisi bu projede uygulanamaz:
-
-- **shadcn MCP** React/`components.json` ister; bu depoda React yok.
-- **21st.dev Magic** React bileşeni üretir; çıktısı doğrudan kullanılamaz.
-
-Bölüm 2.1'in kendi notu geçerli: *"En kritik MCP chrome-devtools. Diğer ikisi
-olmasa da olur."* Bileşen kaynağı (Kaldıraç 5) yerine bu projede DESIGN.md
-Bölüm 8 spesifikasyonları birebir kodlanmıştır.
+Satır içi `onclick` yoktur: güvenlik başlığı engeller. Düğme `data-pd-click` taşır, işlev `pdAction` ile
+kaydedilir.
 
 ## Ürün kısıtları — arayüzü de bağlar
 

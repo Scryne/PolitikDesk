@@ -83,6 +83,8 @@ window.pdSearchFeed = function(el) {
   });
   document.getElementById('feed-search-empty').style.display =
     (visible === 0 && rows.length > 0) ? '' : 'none';
+  // Sıra görünen satırlara göredir; güncellenmezse X, C ve Enter başka habere uygulanır.
+  syncIndex();
 };
 // Yazarken ekrandakiler süzülür, Enter bütün kayıtlarda arar.
 document.getElementById('feed-search').addEventListener('keydown', function(e) {
@@ -204,6 +206,7 @@ function rows() {
   });
 }
 function selectedRow() { return listBox.querySelector('[data-event-id]:has(.is-selected)'); }
+function syncIndex() { selectedIndex = rows().indexOf(selectedRow()); }
 function markRow(row) {
   listBox.querySelectorAll('.feed-card').forEach(function(card) {
     var on = row !== null && row.contains(card);

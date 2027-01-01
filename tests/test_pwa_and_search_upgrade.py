@@ -44,6 +44,8 @@ def test_pwa_manifest_and_icons() -> None:
 
     # 3. Service Worker
     sw_resp = client.get("/static/sw.js")
+    # Başlık olmadan tarayıcı kök kapsamı reddeder ve çevrimdışı ekran hiç çıkmaz.
+    assert sw_resp.headers["Service-Worker-Allowed"] == "/"
     assert sw_resp.status_code == 200
     assert "politikdesk-shell" in sw_resp.text
 
@@ -56,7 +58,7 @@ def test_shell_html_includes_pwa_tags() -> None:
     html = resp.text
     assert '<link rel="manifest" href="/static/manifest.webmanifest">' in html
     assert '<meta name="theme-color" content="#0E1013">' in html
-    assert "navigator.serviceWorker.register('/static/sw.js')" in html
+    assert "navigator.serviceWorker.register('/static/sw.js',{scope:'/'})" in html
 
 
 @pytest.mark.db

@@ -13,9 +13,8 @@ tipografiye sahip olur. Geri kalan her şey ikinci seviyedir.
 
 Bir ekran iki soruya birden cevap veriyorsa iki ekran olmalıdır.
 
-PolitikDesk'te sayfa başına birincil soru `DESIGN.md` Bölüm 4 BRIEF'te
-yazılıdır. Yeni ekran açarken oraya bir satır eklenir — yoksa ekran jenerik
-çıkar, istisnası yok.
+PolitikDesk'te sayfa başına birincil soru sayfanın `page_head` alt
+başlığında yazılıdır. Yeni ekran açarken önce o cümle yazılır.
 
 ## Hiyerarşiyi boşlukla anlat, çizgiyle değil
 

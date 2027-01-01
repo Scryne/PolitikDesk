@@ -95,7 +95,7 @@ def test_missing_data_is_not_reported_as_success() -> None:
 
 def test_metric_value_serialises_for_the_dashboard() -> None:
     payload = MetricValue("diversity_ratio", 2.9, 12).as_dict()
-    # Etiket ARAYÜZ metnidir ve Türkçedir (Ek B.2 sistem dili yasağı);
+    # Etiket ARAYÜZ metnidir ve Türkçedir (“Language” sistem dili yasağı);
     # Spec §13.3'ün İngilizce adı sözlük ANAHTARIDIR ve değişmedi.
     assert payload["name"] == "diversity_ratio"
     assert payload["label"] == "Kaynak çeşitliliği"

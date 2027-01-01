@@ -55,7 +55,7 @@ _STATUS_DOT = {
 
 def _status_dot(status: str | None) -> str:
     """Renkli nokta. Yanında METİN ETİKETİ her zaman bulunur — renk tek
-    başına anlam taşımaz (DESIGN.md Bölüm 12)."""
+    başına anlam taşımaz (DESIGN.md “Accessibility”)."""
     colour = _STATUS_DOT.get(status or "", _MUTED)
     return (
         f'<span style="display:inline-block;width:8px;height:8px;'
@@ -98,7 +98,7 @@ def render_html(content: BriefingContent, *, open_token: str | None = None) -> s
             f"""
 <tr><td style="padding:14px 0;border-bottom:1px solid {_BORDER}">
   <div style="font-size:12px;color:{_MUTED}">
-    {index}. Salience {event.salience} ·
+    {index}. Önem {event.salience} ·
     {_esc(EVENT_STATUS_TEXT.get(event.status, event.status))} ·
     {event.article_count} makale · {event.independent_count} bağımsız teyit
   </div>
@@ -177,11 +177,11 @@ def render_html(content: BriefingContent, *, open_token: str | None = None) -> s
   <div style="font-size:12px;color:{_MUTED};letter-spacing:.08em">POLITIKDESK</div>
   <h1 style="font-size:22px;margin:6px 0 0">{_esc(content.title)}</h1>
   <p style="color:{_MUTED};font-size:13px;margin:6px 0 0">
-    Salience sıralı. Skor <b>önem</b> gösterir, doğruluk değil.</p>
+    Önem sırasıyla. Puan <b>önemi</b> gösterir, doğruluğu değil.</p>
   {"".join(sections)}
   <p style="margin-top:28px;font-size:13px;color:{_MUTED};
             border-top:1px solid {_BORDER};padding-top:14px">
-    <a href="{_base_url()}/feed" style="color:{_LINK}">Feed'i aç</a> ·
+    <a href="{_base_url()}/feed" style="color:{_LINK}">Gündemi aç</a> ·
     AI senin yerine konuşmaz; gündemi senin adına takip eder.</p>
   {pixel}
 </td></tr></table>

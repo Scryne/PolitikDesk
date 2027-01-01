@@ -5,8 +5,8 @@ description: Bir ekranı denetler, bulguları önem sırasına dizer, onay alıp
 `DESIGN.md` oku. $ARGUMENTS ekranını chrome-devtools MCP ile 1440x900'de aç,
 screenshot al. Sunucu `http://localhost:8000` üzerindedir.
 
-DESIGN.md Bölüm 5-8, 10, 12, 13'e göre denetle. Bu projede uygulama katmanı
-`politikdesk/web/ui/`'dir (Ek A) — token'lar `ui/tokens.py`, bileşenler
+DESIGN.md'ye göre denetle. Bu projede uygulama katmanı
+`politikdesk/web/ui/`'dir — token'lar `ui/tokens.py`, bileşenler
 `ui/components.py`, ikonlar `ui/icons.py`, biçimlendirme `ui/format.py`.
 
 Bulguları önem sırasına diz — her biri için:

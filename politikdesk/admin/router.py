@@ -301,12 +301,6 @@ def stats() -> dict[str, Any]:
 # Sağlık durumu -> kanıt skalası token'ı. Ayrı bir renk skalası kurmak
 # yerine mevcut olan kullanılır: bir arayüzde iki "iyi/kötü" renk dili
 # olması, ikisini de zayıflatır.
-TOS_LABELS = {
-    "allowed": "izinli",
-    "restricted": "kısıtlı",
-    "pending_review": "inceleme bekliyor",
-}
-
 _HEALTH_TONE = {
     "green": ("strong", "akıyor"),
     "amber": ("partial", "yavaş"),
@@ -335,6 +329,7 @@ def _source_quality_card() -> str:
     """
     from politikdesk.ingestion.source_quality import needs_attention
     from politikdesk.web.ui import card, cell, esc, table
+    from politikdesk.web.ui import format as fmt
 
     try:
         bulgular = needs_attention()
@@ -364,10 +359,10 @@ def _source_quality_card() -> str:
                 f'<span class="badge {tone}">{esc(en_zayif.label)}</span>',
                 label="En zayıf bileşen",
             )
-            + cell(f"{float(en_zayif.value or 0):g}", label="Değer", cls="num")
+            + cell(fmt.number(en_zayif.value or 0, 1), label="Değer", cls="num")
             + cell(f'<span class="subtle">{esc(en_zayif.detail)}</span>', label="Ölçüm")
             + cell(
-                esc(str(q.score)) if q.score is not None else "—",
+                fmt.number(q.score, 1),
                 label="Skor",
                 cls="num",
             )
@@ -401,6 +396,7 @@ def _source_quality_card() -> str:
 def dashboard() -> str:
     """Tek sayfalık denetim panosu (F1-17/18/19 görsel karşılığı)."""
     from politikdesk import pipeline_health as ph
+    from politikdesk.web.sources_view import TOS
     from politikdesk.web.ui import (
         action_attrs,
         button,
@@ -494,7 +490,7 @@ def dashboard() -> str:
                 label="Son başarı (sa)",
                 cls="num",
             )
-            + cell(esc(TOS_LABELS.get(h["tos_status"], h["tos_status"])), label="Kullanım izni")
+            + cell(esc(TOS[h["tos_status"]][0]), label="Kullanım izni")
             + cell(
                 f'<span class="subtle">{esc(error)}</span>' if error else "",
                 label="Son hata",
@@ -588,8 +584,8 @@ def dashboard() -> str:
 {
         page_head(
             "Boru hattı",
-            lede="Kaynak tablosu boru hattının GİRİŞİNE bakar, aşama tablosu "
-            "İÇERİSİNE. İkisi ayrı sorular sorar ve ayrı arızaları yakalar.",
+            lede="Kaynak tablosu kaynaklardan veri gelip gelmediğini, aşama tablosu "
+            "gelen verinin nerede takıldığını gösterir.",
             actions=(
                 button(
                     "Boru hattını boşalt",

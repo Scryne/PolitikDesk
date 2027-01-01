@@ -46,6 +46,7 @@ from politikdesk.web.security import (
     strip_token,
     tokens_match,
 )
+from politikdesk.web.sources_view import router as sources_view_router
 from politikdesk.web.ui.nonce import new_nonce, reset_nonce, set_nonce
 from politikdesk.web.war_room import router as war_room_router
 
@@ -69,7 +70,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Arayüz varlıkları: kendi barındırdığımız woff2'ler (DESIGN.md Bölüm 6.1).
+# Arayüz varlıkları: kendi barındırdığımız woff2'ler (DESIGN.md “Typography”).
 #
 # Harici font CDN'i BRIEF kırmızı çizgisidir: üçüncü taraf isteği hem G3 #7
 # (olay sayfası p95 < 1,5 sn) için ekstra DNS+TLS gecikmesi, hem de arayüzün
@@ -88,6 +89,7 @@ app.mount(
 
 # Faz 1 router'ları
 app.include_router(admin_router)
+app.include_router(sources_view_router)
 app.include_router(admin_events_router)
 app.include_router(admin_calendar_router)
 app.include_router(ingest_router)
@@ -347,7 +349,7 @@ class _CSRFProtectionMiddleware(BaseHTTPMiddleware):
 # İçerik Güvenliği Politikası (CSP).
 #
 # Bu politika ürünün ZATEN verdiği bir sözü tarayıcı tarafında ZORLAR:
-# "sıfır harici CSS/CDN" (DESIGN.md Bölüm 6.1, README teknoloji yığını).
+# "sıfır harici CSS/CDN" (DESIGN.md “Typography”, README teknoloji yığını).
 # Söz şimdiye dek yalnızca disiplinle tutuluyordu; `default-src 'self'`
 # ile artık bir CDN bağlantısı yanlışlıkla eklenirse tarayıcı reddeder ve
 # hata konsola düşer — gözden kaçmaz.
@@ -411,6 +413,10 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
             # Bağlamı her koşulda geri al: bir isteğin nonce'u, olay
             # döngüsünde sırayı devralan bir sonraki işe sızmamalı.
             reset_nonce(token)
+        if request.url.path == "/static/sw.js":
+            # Betik `/static/` altında durur ama bütün sayfalarda çevrimdışı ekranı o gösterir.
+            response.headers["Service-Worker-Allowed"] = "/"
+            response.headers["Cache-Control"] = "no-cache"
         return _with_security_headers(response, nonce)
 
 
@@ -430,11 +436,11 @@ app.add_middleware(_CSRFProtectionMiddleware)
 app.add_middleware(_SecurityHeadersMiddleware)
 
 
-# ─────────────────────────────────────────── hata sayfaları (Bölüm 10.4)
+# ─────────────────────────────────────────── hata sayfaları (“States”)
 #
 # FastAPI'nin varsayılanı `{"detail": "..."}` JSON'ıdır. Bir API için doğru,
 # bir EKRAN için değil: `/event/999999` yazan kullanıcı çıplak JSON görüyor
-# ve geri dönüş yolu bulamıyordu (Bölüm 10.5: "404: geri dönüş yolu ver").
+# ve geri dönüş yolu bulamıyordu (“States”: "404: geri dönüş yolu ver").
 #
 # Ayrım yola göre yapılır, `Accept` başlığına göre değil: `/api/*` her
 # zaman JSON döner (JS uçları ona güvenir), gerisi HTML. Başlığa bakmak
@@ -482,7 +488,7 @@ def _error_page(status: int, detail: str) -> HTMLResponse:
 
     title, body = _ERROR_COPY.get(status, ("İstek tamamlanamadı", "Beklenmeyen bir durum oluştu."))
     # Starlette'in İngilizce standart ifadesi ("Not Found") Türkçe sayfada bilgi
-    # taşımıyor (Ek B.2); yalnız uygulamanın kendi ayrıntısı gösterilir.
+    # taşımıyor (“Language”); yalnız uygulamanın kendi ayrıntısı gösterilir.
     from http import HTTPStatus
 
     try:
@@ -496,7 +502,7 @@ def _error_page(status: int, detail: str) -> HTMLResponse:
             title,
             body,
             heading=1,
-            # Bölüm 10.4: ne oldu → neden → NASIL ÇÖZÜLÜR. Aksiyon şart.
+            # “States”: ne oldu → neden → NASIL ÇÖZÜLÜR. Aksiyon şart.
             retry=button("Gündeme dön", href="/feed", variant="primary", icon_name="arrow-left"),
             # Teknik ayrıntı küçük ve altta.
             code=f"HTTP {status} · {detail}" if detail else f"HTTP {status}",

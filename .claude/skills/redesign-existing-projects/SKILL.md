@@ -32,7 +32,7 @@ nedeni budur, ayrı ayrı kötü tasarım değil.
 | Aynı bileşen kaç yerde ayrı yazılmış? | Bileşen katmanı eksik |
 | Ham hex sayısı? | Token sistemi yok |
 | Kaç farklı radius / gölge? | Karakter kararı verilmemiş |
-| `uppercase` var mı? | Türkçede `i→I` bozukluğu (Ek B.3) |
+| `uppercase` var mı? | Türkçede `i→I` bozukluğu (“Typography”) |
 | Emoji ikon var mı? | Tek ikon setine geçilmeli |
 
 ## Davranışı koruma kuralı

@@ -101,4 +101,4 @@ def test_browser_page_csp_and_service_worker_registration() -> None:
     # Script tag in HTML must carry this exact nonce
     html = resp.text
     assert f'nonce="{header_nonce}"' in html
-    assert "navigator.serviceWorker.register('/static/sw.js')" in html
+    assert "navigator.serviceWorker.register('/static/sw.js',{scope:'/'})" in html

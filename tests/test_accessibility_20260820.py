@@ -3,7 +3,7 @@
 **Neden bu dosya var.** `design/decisions.md` 15 Ağustos'ta "Lighthouse
 A11y: 100" diye kayıtlıydı. 20 Ağustos'ta bağımsız olarak yeniden
 ölçüldü: `/feed` **93**, 12 ekranın ortalaması **97,7**, biri (denetim
-kuyruğu) **93**. DESIGN.md Bölüm 12 eşiği ≥95.
+kuyruğu) **93**. DESIGN.md “Accessibility” eşiği ≥95.
 
 Yani skor bir kez ölçülüp yazılmış, sonra sessizce gerilemişti. Bir
 sayının rapora yazılması onu korumaz; koruyan şey testtir. Bu dosya
@@ -140,7 +140,7 @@ def test_kart_basligi_kacisi_korunuyor() -> None:
     ["/feed", "/admin/", "/admin/metrics", "/memory", "/archive", "/accountability"],
 )
 def test_ekranlarda_baslik_seviyesi_atlanmiyor(client, path: str) -> None:  # noqa: ANN001
-    """DESIGN.md Bölüm 12: "başlık seviyeleri atlanmaz"."""
+    """DESIGN.md “Accessibility”: "başlık seviyeleri atlanmaz"."""
     body = client.get(path).text
     seviyeler = [int(m) for m in re.findall(r"<h([1-6])[\s>]", body)]
     if not seviyeler:

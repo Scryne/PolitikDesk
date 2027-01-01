@@ -21,6 +21,7 @@ from politikdesk.clustering.merger import (
     MergeError,
     merge_events,
     resolve_review,
+    reversible_actions,
     review_queue,
     split_event,
     undo_merge,
@@ -169,7 +170,7 @@ def undo_split_endpoint(event_id: int) -> dict[str, Any]:
 # ------------------------------------------------------------------- HTML
 _SCRIPT = """
 async function pdDecide(id, decision, btn) {
-  // Buton genişliği değişmez (Bölüm 8.5): metin yerinde kalır, yalnızca
+  // Buton genişliği değişmez (“Components”): metin yerinde kalır, yalnızca
   // devre dışı olur. Aynı karara iki kez basılmasını da bu engelliyor.
   var row = btn.closest('tr');
   row.querySelectorAll('button').forEach(function(b){ b.disabled = true; });
@@ -191,6 +192,14 @@ async function pdMerge(btn) {
     note.textContent = 'Kaynak ve hedef aynı olay olamaz.';
     return;
   }
+  note.textContent = '';
+  var ok = await window.pdAsk({
+    title: src + ' numaralı olay ' + tgt + ' içine taşınsın mı?',
+    text: 'Haberleri ve iddiaları hedef olaya geçer, kanıt durumları yeniden hesaplanır. ' +
+      'Aşağıdaki listeden geri alabilirsin.',
+    ok: 'Olayları birleştir'
+  });
+  if (ok === null) return;
   note.textContent = 'Birleştiriliyor…';
   btn.disabled = true;
   try {
@@ -207,10 +216,44 @@ async function pdMerge(btn) {
 }
 window.pdAction('decide', pdDecide);
 window.pdAction('merge', pdMerge);
+window.pdAction('undo', async function(kind, id, el) {
+  var merge = kind === 'merge';
+  var ok = await window.pdAsk({
+    title: merge ? 'Birleştirme geri alınsın mı?' : 'Bölme geri alınsın mı?',
+    text: merge
+      ? 'Taşınan haberler ve iddialar eski olayına döner; iki olay gündemde yeniden ayrı görünür.'
+      : 'Ayrılan haberler ilk olayına döner ve yeni olay gündemden kalkar.',
+    ok: merge ? 'Birleştirmeyi geri al' : 'Bölmeyi geri al'
+  });
+  if (ok === null) return;
+  if (await window.pdPost(el, '/admin/events/' + id + '/undo-' + kind, 'Geri alınamadı.')) {
+    window.pdToast('Geri alındı.');
+    setTimeout(function(){ location.href = '/admin/review/'; }, 700);
+  }
+});
+window.pdAction('split', async function(id, el) {
+  var boxes = document.querySelectorAll('#bol input:checked');
+  var picked = Array.from(boxes, function(i){ return +i.value; });
+  var note = document.getElementById('bol-durum');
+  var all = document.querySelectorAll('#bol input').length;
+  if (!picked.length) { note.textContent = 'Ayrılacak haberleri işaretle.'; return; }
+  if (picked.length === all) { note.textContent = 'En az bir haber bu olayda kalmalı.'; return; }
+  note.textContent = '';
+  var ok = await window.pdAsk({
+    title: picked.length + ' haber yeni bir olaya ayrılsın mı?',
+    text: 'Yeni olay denetim kuyruğuna düşer, iki olayın kanıt durumları yeniden ' +
+      'hesaplanır. Sonra geri alabilirsin.',
+    ok: 'Olayı böl'
+  });
+  if (ok === null) return;
+  if (await window.pdPost(el, '/admin/events/' + id + '/split', 'Olay bölünemedi.',
+                          {article_ids: picked}))
+    location.href = '/admin/review/';
+});
 """
 
 # Kuyruğa düşme sebepleri — ham anahtar yerine ne olduğunu söyleyen cümle.
-# "numeric_conflict" bir sistem dilidir (Ek B.2); kullanıcı "faiz %40 mı
+# "numeric_conflict" bir sistem dilidir (“Language”); kullanıcı "faiz %40 mı
 # %42 mi" sorusuna bakıyor.
 _REASON_LABELS = {
     "low_confidence": "Kümeleme skoru eşiğe yakın",
@@ -243,13 +286,105 @@ def _reason_of(row: dict[str, Any]) -> str:
     return _REASON_LABELS.get(raw, raw or "—")
 
 
+def _reversible_card() -> str:
+    """Yürürlükteki birleştirme ve bölmeler; her satırda geri alma."""
+    from politikdesk.web.ui import button, card, cell, esc, relative_time, table
+    from politikdesk.web.ui import format as fmt
+
+    rows = []
+    for r in reversible_actions():
+        merge = r["action"] == "merge_events"
+        relation = "şunun içine taşındı" if merge else "şundan ayrıldı"
+        rows.append(
+            "<tr>"
+            + cell(
+                f"<b>{esc(fmt.shorten(r['undone_title'] or '', 90))}</b>"
+                f'<div class="cell-sub">{relation}: <a href="/event/{r["other_id"]}">'
+                f"{esc(fmt.shorten(r['other_title'] or '', 90))}</a></div>",
+                label="Olay",
+            )
+            + cell("Birleştirme" if merge else "Bölme", label="İşlem")
+            + cell(esc(fmt.number(r["article_count"] or 0)), label="Haber", cls="num")
+            + cell(relative_time(r["created_at"]), label="Zaman")
+            + cell(
+                button(
+                    "Geri al",
+                    small=True,
+                    icon_name="refresh",
+                    action="undo",
+                    action_args=("merge" if merge else "split", r["undone_id"]),
+                ),
+                label="Geri alma",
+            )
+            + "</tr>"
+        )
+    if not rows:
+        return card(
+            '<p class="subtle">Geri alınabilecek birleştirme ya da bölme yok. Yaptıkların '
+            'burada birikir.</p>',
+            title="Son birleştirme ve bölmeler",
+        )
+    return card(
+        table(
+            (("Olay", ""), ("İşlem", ""), ("Haber", "num"), ("Zaman", ""), ("Geri alma", "")),
+            rows,
+        ),
+        title="Son birleştirme ve bölmeler",
+    )
+
+
+def _split_card(event_id: int | None) -> str:
+    """Bölme: önce olay seçilir, sonra ayrılacak haberler işaretlenir."""
+    from politikdesk.web.ui import button, card, esc
+    from politikdesk.web.ui import format as fmt
+
+    picker = (
+        '<form method="get" action="/admin/review/" class="row form-row"><div class="field">'
+        '<label for="bol-no">Olay numarası</label>'
+        f'<input type="number" min="1" id="bol-no" name="bol" value="{event_id or ""}" '
+        'required></div>'
+        '<button type="submit" class="btn">Haberlerini getir</button></form>'
+    )
+    if event_id is None:
+        return card(
+            '<p class="subtle">İki ayrı gelişme tek olayda toplanmışsa haberlerin bir bölümünü '
+            "yeni bir olaya ayırır. Olay numarası sayfa adresinin sonundadır.</p>" + picker,
+            title="Olay böl",
+        )
+    try:
+        detail = event_detail(event_id)
+    except HTTPException:
+        missing = f'<p class="subtle">{event_id} numaralı olay yok.</p>'
+        return card(missing + picker, title="Olay böl")
+    articles = detail["articles"]
+    items = "".join(
+        f'<label class="opt"><input type="checkbox" value="{a["id"]}"><span>{esc(a["title"])}'
+        f'<small>{esc(a["source_slug"])} · '
+        f'{esc(fmt.date_time(a["published_at"]))}</small></span></label>'
+        for a in articles
+    )
+    return card(
+        f'<p class="subtle"><b>{esc(detail["event"]["title"])}</b></p>'
+        + (
+            f'<p class="subtle">Yeni olaya ayrılacak haberleri işaretle; kalanlar bu olayda '
+            'durur.</p>'
+            f'<div id="bol" class="pick-list">{items}</div><div class="row">'
+            + button("Seçilenleri ayır", variant="primary", action="split", action_args=(event_id,))
+            + '<span id="bol-durum" class="subtle" role="status" aria-live="polite"></span></div>'
+            if len(articles) > 1
+            else '<p class="subtle">Bu olayda tek haber var, bölünemez.</p>'
+        ),
+        title="Olay böl",
+    )
+
+
 def _conflicts_of(row: dict[str, Any]) -> str:
     payload = row.get("flag_payload") or {}
     return ", ".join(payload.get("numeric_conflicts", []))
 
 
 @router.get("/review/", response_class=HTMLResponse)
-def review_dashboard() -> str:
+def review_dashboard(bol: int | None = Query(default=None, ge=1)) -> str:
     """Denetim kuyruğu ekranı (F2-04 görsel karşılığı).
 
     Bu sayfanın tek işi (BRIEF): *"Hangi kümeleme kararı benim onayımı
@@ -263,7 +398,6 @@ def review_dashboard() -> str:
         cell,
         empty_state,
         esc,
-        notice,
         page,
         page_head,
         table,
@@ -350,23 +484,19 @@ def review_dashboard() -> str:
         )
 
     merge_card = card(
-        notice(
-            "<p>Kaynak olayın makaleleri hedefe taşınır. <b>Kaynak silinmez</b>: "
-            "birleştirildi diye işaretlenir ve işlem tamamen geri alınabilir.</p>"
-        )
-        + '<div class="row" style="margin-top:var(--space-4);'
-        'align-items:flex-end">' + '<div class="field" style="max-width:120px">'
-        '<label for="src">Kaynak olay</label>'
+        '<p class="subtle">Aynı gelişme iki olaya bölünmüşse kaynağın haberleri hedefe taşınır. '
+        "Kaynak silinmez, birleştirildi diye işaretlenir; işlem geri alınabilir.</p>"
+        '<div class="row form-row"><div class="field"><label for="src">Kaynak olay</label>'
         '<input type="number" min="1" id="src" placeholder="örn. 412"></div>'
-        + '<span class="subtle" style="padding-bottom:10px">→</span>'
-        + '<div class="field" style="max-width:120px">'
-        '<label for="tgt">Hedef olay</label>'
+        '<div class="field"><label for="tgt">Hedef olay</label>'
         '<input type="number" min="1" id="tgt" placeholder="örn. 398"></div>'
         + button("Birleştir", variant="primary", icon_name="review", action="merge")
-        + '<span id="merge-status" class="subtle" aria-live="polite" '
-        'style="font-size:var(--text-xs);padding-bottom:10px"></span>' + "</div>",
+        + '</div><p id="merge-status" class="subtle" role="status" aria-live="polite"></p>',
         title="Olay birleştir",
     )
+    tools = f'<div class="halves">{merge_card}{_split_card(bol)}</div>'
+    # Bölünecek olay seçildiyse iş oradadır; kuyruk alta iner.
+    top = tools + queue_card if bol else queue_card + tools
 
     body = f"""
 {
@@ -377,7 +507,7 @@ def review_dashboard() -> str:
             actions=button("Boru hattı", href="/admin/", icon_name="pipeline"),
         )
     }
-<div class="stack">{queue_card}{merge_card}</div>
+<div class="stack">{top}{_reversible_card()}</div>
 """
     return page(
         "Denetim kuyruğu",

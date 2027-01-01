@@ -1,4 +1,4 @@
-"""Tasarım sistemi testleri (DESIGN.md Bölüm 5, 6, 12, 13, 15).
+"""Tasarım sistemi testleri (DESIGN.md).
 
 **Bu dosyanın var olma sebebi bir gözlemdir:** tasarım kuralları belge
 olarak yazıldığında ilk sprintte tutulur, üçüncüde unutulur. Bu depoda her
@@ -10,10 +10,10 @@ Korunan altı şey:
   2. Palet WCAG'ı geçiyor — açık VE koyu temada, her metin/zemin çifti.
   3. Fontlarda Türkçe glif tam — `İ ı Ğ ğ Ş ş Ç ç Ö ö Ü ü`.
   4. Font dosyaları gerçekten var — CSS'in gösterdiği yol boş değil.
-  5. `text-transform: uppercase` yok — Türkçede `i → I` bozar (Ek B.3).
-  6. Emoji ikon yok — tek ikon seti (Bölüm 13.4).
+  5. `text-transform: uppercase` yok — Türkçede `i → I` bozar (“Language”).
+  6. Emoji ikon yok — tek ikon seti (“Do's and Don'ts”).
 
-`DESIGN.md` Bölüm 15'in "Token & tutarlılık" ve "Erişilebilirlik"
+`DESIGN.md` “Do's and Don'ts”'in "Token & tutarlılık" ve "Erişilebilirlik"
 maddeleri buradan otomatik doğrulanır; DoD'nin o kısmı göz denetimi
 olmaktan çıkar.
 """
@@ -89,7 +89,7 @@ def _emittable_strings(path: Path) -> list[str]:
 
 # ═══════════════════════════════════════════ 1. ham hex sızıntısı
 def test_raw_hex_appears_only_in_the_token_file() -> None:
-    """DESIGN.md Bölüm 5.1: hiçbir bileşende ham hex yok, sadece token.
+    """DESIGN.md “Colors”: hiçbir bileşende ham hex yok, sadece token.
 
     `#FFF` gibi 3 haneli biçim de aranmalı mı? Hayır — 6 haneli kalıp
     pratikte yeterli ve 3 hane, `#{id}` gibi f-string parçalarıyla
@@ -110,7 +110,7 @@ def test_raw_hex_appears_only_in_the_token_file() -> None:
     assert not offenders, (
         "Token sistemi sizdiriyor — ham hex bulundu:\n  "
         + "\n  ".join(offenders)
-        + "\n\nDESIGN.md Bolum 5.1: renk yalnizca web/ui/tokens.py'de tanimlanir."
+        + "\n\nDESIGN.md “Colors”: renk yalnizca web/ui/tokens.py'de tanimlanir."
     )
 
 
@@ -143,7 +143,7 @@ def test_the_token_file_actually_contains_colours() -> None:
     assert HEX_PATTERN.search(TOKENS_FILE.read_text(encoding="utf-8"))
     assert len(LIGHT) >= 20
     assert set(LIGHT) == set(DARK), (
-        "Koyu tema aynı token adlarını taşımalı (DESIGN.md 5.2); eksik/fazla: "
+        "Koyu tema aynı token adlarını taşımalı (DESIGN.md “Colors”); eksik/fazla: "
         f"{set(LIGHT) ^ set(DARK)}"
     )
 
@@ -191,7 +191,7 @@ def test_text_contrast_meets_wcag_aa(theme_name: str, foreground: str, backgroun
     assert ratio >= 4.5, (
         f"{theme_name}: {foreground} ({palette[foreground]}) uzerinde "
         f"{background} ({palette[background]}) = {ratio:.2f}:1, "
-        f"gereken 4.5:1 (DESIGN.md Bolum 12)."
+        f"gereken 4.5:1 (DESIGN.md “Accessibility”)."
     )
 
 
@@ -208,7 +208,7 @@ def test_ui_contrast_meets_wcag_aa(theme_name: str, foreground: str, background:
 
 
 def test_dark_theme_avoids_pure_black() -> None:
-    """DESIGN.md 5.2: saf siyah yasak — göz yorar, gölge görünmez."""
+    """DESIGN.md “Colors”: saf siyah yasak — göz yorar, gölge görünmez."""
     assert DARK["color-bg"].upper() != "#000000"
     assert DARK["color-surface"].upper() != "#000000"
 
@@ -248,7 +248,7 @@ def test_font_files_exist(family: str) -> None:
 
 @pytest.mark.parametrize("family", FONT_FAMILIES)
 def test_fonts_cover_turkish_glyphs(family: str) -> None:
-    """DESIGN.md Bölüm 6.1 — atlanamaz kontrol.
+    """DESIGN.md “Typography” — atlanamaz kontrol.
 
     `latin` ve `latin-ext` alt kümelerinin BİRLEŞİMİNE bakılır: Google'ın
     `latin` alt kümesi Ç Ö Ü gibi Latin-1 karakterlerini taşır, `latin-ext`
@@ -282,7 +282,7 @@ def test_stylesheet_references_only_existing_fonts() -> None:
 
 # ═══════════════════════════════════════════ 5. Türkçe uppercase tuzağı
 def test_no_css_uppercase_transform() -> None:
-    """Ek B.3: `text-transform: uppercase` Türkçede bozuktur.
+    """“Language”: `text-transform: uppercase` Türkçede bozuktur.
 
     `i` → `I` yapar, `İ` olması gerekir. "iddia" → "IDDIA" (yanlış).
     Küçük etiketlerdeki ayrım bu projede letter-spacing + renk + ağırlık
@@ -304,12 +304,12 @@ def test_no_css_uppercase_transform() -> None:
     ]
     assert not offenders, (
         f"`text-transform: uppercase` bulundu: {offenders}. "
-        "Turkcede `i` -> `I` yapar; `İ` olmali (Ek B.3)."
+        "Turkcede `i` -> `I` yapar; `İ` olmali (“Language”)."
     )
 
 
 # ═══════════════════════════════════════════ 6. tek ikon seti
-# Bölüm 13.4: emoji ikon olarak kullanılmaz. Aranan aralıklar emoji ve
+# “Do's and Don'ts”: emoji ikon olarak kullanılmaz. Aranan aralıklar emoji ve
 # geometrik şekil blokları; Türkçe metin ve tipografik işaretler (—, ·, ⌄)
 # bunların dışında kalır.
 EMOJI_RANGES = (
@@ -368,7 +368,7 @@ def test_ui_layer_uses_no_emoji_as_icons() -> None:
     assert not offenders, (
         "Arayuzde emoji bulundu:\n  "
         + "\n  ".join(offenders)
-        + "\n\nDESIGN.md Bolum 13.4: tek ikon seti — web/ui/icons.py."
+        + "\n\nDESIGN.md “Do's and Don'ts”: tek ikon seti — web/ui/icons.py."
     )
 
 

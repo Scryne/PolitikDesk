@@ -51,7 +51,7 @@ class Shortcut:
                 yalnız `"j"` dinleyen bir kısayol sessizce ölür.
     `display` — kullanıcıya gösterilen metin. `keys`'in kendisi
                 gösterilemez: kullanıcıya "ArrowDown" değil "J" denir.
-    `label`   — ne yaptığı, Türkçe, cümle düzeninde (Ek B.2).
+    `label`   — ne yaptığı, Türkçe, cümle düzeninde (“Language”).
     """
 
     action: str | None
@@ -77,7 +77,7 @@ PAGE: Final[dict[str, tuple[Shortcut, ...]]] = {
         Shortcut("next-event", ("j", "J", "ArrowDown"), "J", "Sonraki olay"),
         Shortcut("prev-event", ("k", "K", "ArrowUp"), "K", "Önceki olay"),
         # Etiketler ekranın geri kalanıyla AYNI sözcüğü kullanır ("X Tweeti").
-        # Ek B.2: bir eylem baştan sona aynı adı taşır.
+        # “Language”: bir eylem baştan sona aynı adı taşır.
         Shortcut("draft-x", ("x", "X", "t", "T"), "X veya T", "X Tweeti hazırla / odaklan"),
         Shortcut("copy-selected", ("c", "C"), "C", "Seçili tweeti / başlığı kopyala"),
         Shortcut("open-event", ("Enter", "o", "O"), "Enter veya O", "Olay detayını aç"),

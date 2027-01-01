@@ -134,7 +134,7 @@ def test_single_group_event_carries_the_diversity_warning(
     content: BriefingContent,
 ) -> None:
     """Spec §10.3: koşul sağlanamıyorsa UI açıkça yazar."""
-    # İşaret emoji değil, sözcük: "Dikkat:" (DESIGN.md Bölüm 13.4).
+    # İşaret emoji değil, sözcük: "Dikkat:" (DESIGN.md “Do's and Don'ts”).
     # Korunan kısıt aynı — uyarı AÇIKÇA yazılıyor, sezdirilmiyor.
     assert content.events[1].diversity_note.startswith("Dikkat:")
     assert "tek bir yayın grubundan" in render_text(content)
@@ -146,7 +146,7 @@ def test_status_badges_are_not_hidden(content: BriefingContent) -> None:
     """Spec §15 madde 3: kanıt durumu brifingde de gizlenmez.
 
     Rozet artık emoji değil, token renginde bir nokta + METİN ETİKETİ
-    (DESIGN.md Bölüm 13.4 — emoji ikon olarak kullanılmaz). Kısıt aynı:
+    (DESIGN.md “Do's and Don'ts” — emoji ikon olarak kullanılmaz). Kısıt aynı:
     durumun okunabilir olması. Değişen yalnızca gösterim.
     """
     html = render_html(content)

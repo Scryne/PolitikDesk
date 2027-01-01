@@ -48,7 +48,7 @@ out/
 *.log
 eval/_runs/
 
-# Tasarım döngüsü (DESIGN.md Bölüm 14) — ajanın kendi screenshot'ları
+# Tasarım döngüsü (DESIGN.md “Do's and Don'ts”) — ajanın kendi screenshot'ları
 design/shots/
 .env.claude
 *.local.json
