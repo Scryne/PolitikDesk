@@ -74,12 +74,6 @@ def _verified_against_official(
     if not normalized_value:
         return False
 
-    metric = normalized_value.get("metric")
-    period = normalized_value.get("period")
-    value = normalized_value.get("value")
-    if metric is None or period is None or value is None:
-        return False
-
     cur.execute(
         """
         SELECT a.official_value
@@ -91,13 +85,34 @@ def _verified_against_official(
         """,
         (claim_id,),
     )
+    return official_match(
+        normalized_value, [row["official_value"] for row in cur.fetchall() if row["official_value"]]
+    )
+
+
+def official_match(
+    normalized_value: dict[str, Any] | None, officials: list[dict[str, Any]]
+) -> bool:
+    """R3 doğrulamasının saf kısmı: iddianın sayısı verilen resmî kayıtlarla aynı mı?
+
+    Veritabanından ayrıdır, çünkü `history.py` aynı soruyu geçmiş bir an için, o ana kadar
+    yayımlanmış kayıtlarla sorar. Kuralın ikinci bir kopyası olmasın.
+    """
+    if not normalized_value:
+        return False
+
+    metric = normalized_value.get("metric")
+    period = normalized_value.get("period")
+    value = normalized_value.get("value")
+    if metric is None or period is None or value is None:
+        return False
+
     unit = normalized_value.get("unit")
 
     eslesenler = [
         official
-        for row in cur.fetchall()
-        if (official := row["official_value"] or {})
-        and _is_measurement(official)
+        for official in officials
+        if _is_measurement(official)
         and official.get("metric") == metric
         and official.get("period") == period
         and _same_number(official.get("value"), value)
@@ -247,25 +262,24 @@ def _load_evidence(cur: Any, claim_id: int) -> list[Evidence]:
         """,
         (claim_id,),
     )
-    out: list[Evidence] = []
-    for r in cur.fetchall():
-        out.append(
-            Evidence(
-                article=EvidenceArticle(
-                    article_id=r["article_id"],
-                    source_slug=r["source_slug"],
-                    tier=r["tier"],
-                    kind=r["kind"],
-                    independence_group=r["independence_group"],
-                    simhash=r["simhash"] or 0,
-                    embedding=_parse_vector(r["embedding"]),
-                    text=" ".join(filter(None, (r["title"], r["excerpt"]))),
-                ),
-                stance=r["stance"],
-                quote_span=r["quote_span"] or "",
-            )
-        )
-    return out
+    return [evidence_from_row(r, _parse_vector(r["embedding"])) for r in cur.fetchall()]
+
+
+def evidence_from_row(r: Any, embedding: list[float]) -> Evidence:
+    return Evidence(
+        article=EvidenceArticle(
+            article_id=r["article_id"],
+            source_slug=r["source_slug"],
+            tier=r["tier"],
+            kind=r["kind"],
+            independence_group=r["independence_group"],
+            simhash=r["simhash"] or 0,
+            embedding=embedding,
+            text=" ".join(filter(None, (r["title"], r["excerpt"]))),
+        ),
+        stance=r["stance"],
+        quote_span=r["quote_span"] or "",
+    )
 
 
 def score_claims(limit: int = 200) -> int:
