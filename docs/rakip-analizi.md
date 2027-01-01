@@ -85,7 +85,7 @@ Her ürün üç maddeye karşı ölçülür:
 | | |
 |---|---|
 | **Ne yapıyor** | Sosyal medya gönderilerini zamanlama, kuyruklama, yayın takvimi. |
-| **PolitikDesk farkı** | Kuyruk bir **çıktıdır**, ürünün merkezi değil (Spec §3.3). PolitikDesk'in merkezi kanıt katmanıdır; kuyruk özelliği bilinçli olarak Faz 5'e ertelenmiştir (`BACKLOG.md` B-02). Ayrıca bu araçlar **otomatik yayın** yapar; PolitikDesk'te otomatik yayın **kod yolu bile yoktur** (P5). |
+| **PolitikDesk farkı** | Kuyruk bir **çıktıdır**, ürünün merkezi değil (Spec §3.3). PolitikDesk'in merkezi kanıt katmanıdır; kuyruk özelliği bilinçli olarak Faz 5'e ertelenmiştir (`docs/BACKLOG.md` B-02). Ayrıca bu araçlar **otomatik yayın** yapar; PolitikDesk'te otomatik yayın **kod yolu bile yoktur** (P5). |
 | **Öğrenilecek** | Yayın öncesi önizleme ve karakter sayacı gibi küçük ergonomiler F3-14'te ucuz kazanç. |
 | **Dikkat** | Bu kategoriye kayma, ürünü "araştırma masası"ndan "zamanlama aracına" düşürür. Kapsam savunmasının en olası kırılma noktası. |
 

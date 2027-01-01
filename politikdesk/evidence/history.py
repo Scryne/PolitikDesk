@@ -269,6 +269,7 @@ def load_histories(event_ids: Sequence[int]) -> dict[int, list[ClaimHistory]]:
         pending: list[tuple[tuple[Any, ...], dict[str, Any], list[dict[str, Any]]]] = []
         out: dict[int, list[ClaimHistory]] = {i: [] for i in ids}
         order: list[tuple[int, tuple[Any, ...]]] = []
+        found: dict[tuple[Any, ...], ClaimHistory] = {}
         for c in claims:
             rows = rows_by_claim.get(c["id"], [])
             key = (
@@ -279,7 +280,10 @@ def load_histories(event_ids: Sequence[int]) -> dict[int, list[ClaimHistory]]:
                 tuple((r["evidence_id"], r["stance"], r["at"]) for r in rows),
             )
             order.append((c["event_id"], key))
-            if key not in _CACHE:
+            # Bulunan kayıt burada tutulur: başka bir istek önbelleği boşaltabilir.
+            if (cached := _CACHE.get(key)) is not None:
+                found[key] = cached
+            else:
                 pending.append((key, c, rows))
 
         # Gövde vektörü yalnız yeniden hesaplanacak iddialar için okunur: satır başına
@@ -296,9 +300,6 @@ def load_histories(event_ids: Sequence[int]) -> dict[int, list[ClaimHistory]]:
 
     if len(_CACHE) > _CACHE_MAX:
         _CACHE.clear()
-        # Silinen kayıtlar bu turda yeniden istenir; eksik kalmasın.
-        if len(pending) != len(claims):
-            return load_histories(ids)
 
     for key, c, rows in pending:
         dated = [
@@ -310,7 +311,7 @@ def load_histories(event_ids: Sequence[int]) -> dict[int, list[ClaimHistory]]:
             )
             for r in rows
         ]
-        _CACHE[key] = claim_history(
+        found[key] = _CACHE[key] = claim_history(
             Claim(
                 claim_id=c["id"],
                 claim_text=c["claim_text"],
@@ -324,7 +325,7 @@ def load_histories(event_ids: Sequence[int]) -> dict[int, list[ClaimHistory]]:
             stored_reason=c["status_reason"],
         )
     for event_id, key in order:
-        out[event_id].append(_CACHE[key])
+        out[event_id].append(found[key])
     return out
 
 

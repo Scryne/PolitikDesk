@@ -124,16 +124,16 @@ def banner() -> str:
     # kabuğun kendi diliyle konuşmalıdır — ayrı görünen bir uyarı,
     # "sistemin bir parçası değil" gibi okunur ve ciddiye alınmaz.
     return (
-        '<div class="notice warn" role="status">'
+        '<div class="notice warn" role="status" data-spec="12.6">'
         '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" '
         'stroke="currentColor" stroke-width="1.75" stroke-linecap="round" '
         'stroke-linejoin="round" aria-hidden="true">'
         '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 '
         '0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>'
-        "<div><p><b>ELECTION MODE — sıkı kanıt eşiği yürürlükte.</b></p>"
+        "<div><p><b>Seçim modu açık: sıkı kanıt eşiği yürürlükte.</b></p>"
         "<p>Tek kaynaklı ve doğrulanmamış iddialardan taslak üretilmez; "
-        "güçlü teyit için 4 bağımsız kaynak ve en az bir Tier 1 gerekir "
-        "(Spec §12.6).</p></div></div>"
+        "güçlü teyit için 4 bağımsız kaynak ve en az bir birincil kaynak (T1) gerekir."
+        "</p></div></div>"
     )
 
 

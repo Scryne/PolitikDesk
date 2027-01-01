@@ -327,7 +327,7 @@ goto :eof
 goto :eof
 
 :cmd_ui-check
-REM DESIGN.md Bolum 14 denetimi. Test paketinden AYRI durur cunku ayakta
+REM Ekran denetimi. Test paketinden AYRI durur cunku ayakta
 REM bir sunucu ister; `pd ci` Docker'siz de kosabilmeli.
 "%PY%" -m playwright install chromium >nul 2>&1
 "%PY%" "%ROOT%scripts\ui_check.py" --shots

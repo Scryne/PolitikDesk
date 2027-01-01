@@ -17,7 +17,7 @@ Denetimin ilk bulgusu, talebin kendi teşhisini düzeltiyor:
 > seçmiş. Gerekçe kayıtlı: sayısal iddia doğrulanabilir, Tier-1 birincil kaynak
 > yoğun, hukuki risk en düşük. Siyaset zaten planda — Faz 5'in dört adımlı
 > genişleme sırasında (Yasama → Yargı → Dış politika → Genel siyaset) ve
-> `BACKLOG.md` B-09…B-12'de duruyor.
+> `docs/BACKLOG.md` B-09…B-12'de duruyor.
 
 Yani yapılacak iş bir *kurtarma* değil, **planlanmış genişlemenin öne alınması**.
 Bunun beş sonucu var:
@@ -66,9 +66,9 @@ sözleşmenin kırıldığını CI söyleyecek.
 
 | P | Bulgu | Kanıt | Etkisi |
 |---|---|---|---|
-| **P1** | **G4′ kapısı açık değil.** Koşul 1 (7 gün kesintisiz akış), 3 (correction rate), 4 (diversity ratio ≥ 2,5), 7 (kümeleme regresyonu) ölçülmüş değil | Yol Haritası G4′; `BACKLOG.md` B-75/B-76 açık | Faz 5'in resmî ön koşulu. Kapıyı atlayarak dikey açmak, ürünün kendi disiplinini ilk kez *kendi kararıyla* çiğnemesi olur |
-| **P1** | **B-81 açık — kaynaklar arası iddia eşleştirme.** `_claim_signature` sözcük tabanlı; aynı olguyu farklı kelimelerle söyleyen iki kaynak eşleşmiyor | `BACKLOG.md` B-81, ölçülmüş örnek olay 686 | `diversity_ratio` hedefinin (2,5) gerçek engeli. **Siyasette bu daha da kötüleşir**: aynı olay 8 kaynakta 8 farklı cümleyle anlatılır |
-| **P2** | **B-82 denenmedi.** `number` tiplemesi kaçırılıyor; düzelirse B-81'e gerek kalmadan çapraz teyit kurulabilir | `BACKLOG.md` B-82 | B-81'den **ucuz ve risksiz**. Sıra bozulmuş: pahalı olan açık, ucuz olan denenmemiş |
+| **P1** | **G4′ kapısı açık değil.** Koşul 1 (7 gün kesintisiz akış), 3 (correction rate), 4 (diversity ratio ≥ 2,5), 7 (kümeleme regresyonu) ölçülmüş değil | Yol Haritası G4′; `docs/BACKLOG.md` B-75/B-76 açık | Faz 5'in resmî ön koşulu. Kapıyı atlayarak dikey açmak, ürünün kendi disiplinini ilk kez *kendi kararıyla* çiğnemesi olur |
+| **P1** | **B-81 açık — kaynaklar arası iddia eşleştirme.** `_claim_signature` sözcük tabanlı; aynı olguyu farklı kelimelerle söyleyen iki kaynak eşleşmiyor | `docs/BACKLOG.md` B-81, ölçülmüş örnek olay 686 | `diversity_ratio` hedefinin (2,5) gerçek engeli. **Siyasette bu daha da kötüleşir**: aynı olay 8 kaynakta 8 farklı cümleyle anlatılır |
+| **P2** | **B-82 denenmedi.** `number` tiplemesi kaçırılıyor; düzelirse B-81'e gerek kalmadan çapraz teyit kurulabilir | `docs/BACKLOG.md` B-82 | B-81'den **ucuz ve risksiz**. Sıra bozulmuş: pahalı olan açık, ucuz olan denenmemiş |
 | **P2** | **Golden Set eksik** (55 makale + 24 iddia; hedef 300 + 150) | B-57 | G2 koşul 3 buna bağlı. Siyaset dikeyi **ayrı** bir Golden Set daha isteyecek (150 makale) |
 | **P2** | **Veri takvimi yarım.** TÜİK yayımlama takvimi ve TCMB PPK takvimi okunamıyor; `config/calendar_2026.yml`'de 10 kayıt `verified: false` | B-42, B-61 | "Beklenen gelişmeler" Spec §9.5'te *"MVP'nin gizli kozu"* diye geçiyor ve yarım duruyor. Siyasette karşılığı çok daha değerli: TBMM gündemi, komisyon takvimi, seçim takvimi |
 | **P3** | **B-67/B-68 açık** — sağlayıcı karşılaştırması hiç koşulmadı (`ANTHROPIC_API_KEY` boş), aylık kota tavanı ölçülmedi | BACKLOG | Üretim modeli kararı (D18) kendi kaydında "🟡 zayıf" — iki aday ayrışmadı, karar gecikmeye dayandı. **Siyasi metinde Türkçe nüans ekonomiden zordur**; bu kararın yeniden ölçülmesi gerekiyor |
@@ -497,7 +497,7 @@ yeniden ölçümü (B-67/B-68/D18), takvim kaynaklarının çözülmesi (B-42/B-
 
 ## 12. Yeni backlog kalemleri
 
-`BACKLOG.md`'ye eklenecekler (son kayıtlı numara B-87):
+`docs/BACKLOG.md`'ye eklenecekler (son kayıtlı numara B-87):
 
 | # | Kalem | Faz |
 |---|---|---|

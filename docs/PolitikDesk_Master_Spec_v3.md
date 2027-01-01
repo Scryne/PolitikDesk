@@ -10,7 +10,7 @@
 | **Sürüm** | 3.4 |
 | **Tarih** | 11 Ağustos 2026 (v3.0) · 12 Ağustos 2026 (v3.1) · 13 Ağustos 2026 (v3.2) · 13 Ağustos 2026 (v3.3) · **14 Ağustos 2026 (v3.4)** |
 | **Önceki sürümler** | `PROJE FİKİR RAPORU.md` (v1) → `PolitikDesk_Konsolide_Proje_Raporu.md` → `PolitikDesk_Proje_Raporu_v2.md` → `v3.0..v3.3` |
-| **Eşlik eden belge** | `PolitikDesk_Yol_Haritasi_v1.md` · `docs/PLAN-SIYASET-DIKEYI.md` |
+| **Eşlik eden belge** | `docs/arsiv/planlar-2026-08/PolitikDesk_Yol_Haritasi_v1.md` · `docs/PLAN-SIYASET-DIKEYI.md` |
 | **Statü** | 🔒 **DONDURULDU** — `spec-v3.4`. D1–D15 ve §15 tavizsiz kısıtları korunmuştur. |
 | **Değişiklik gerekçesi** | **v3.4 Siyaset Dikeyine Geçiş:** §5 Çoklu dikey (`verticals/`), §9.2 / D6 dikey başına azami 12 kaynak / toplam 30 tavanı, §8.1 / §8.3 R8 "Beyan Kaydı" (`attribution_verified`), §7.3 `promise` iddia tipi ve `event_relations` (`updates`, `contradicts`, `fulfils`, `fails`), §14.3 "Hesap Sor" 4. taslak açısı, §10.1 dosya tabanlı Editoryal Hat, §12.6 dikey Election Mode varsayılanı, §14.4 isnat dili denetimi. |
 
@@ -1349,7 +1349,7 @@ Riskin teknik olmadığı v2'de doğru tespit edilmişti. v3, o riski üç mekan
 
 ---
 
-**Sonraki adım:** `PolitikDesk_Yol_Haritasi_v1.md` → Faz 0, görev F0-01.
+**Sonraki adım:** `docs/arsiv/planlar-2026-08/PolitikDesk_Yol_Haritasi_v1.md` → Faz 0, görev F0-01.
 
 ---
 

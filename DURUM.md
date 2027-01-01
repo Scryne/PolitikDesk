@@ -1,6 +1,6 @@
 # DURUM — PolitikDesk
 
-> Envanter, sertifika değil. Ölçüm tarihi: 2026-12-31 (önceki: 2026-11-25).
+> Envanter, sertifika değil. Ölçüm tarihi: 2027-01-01 (önceki: 2026-12-31).
 
 **Yayına hazır karnesi (2026-11-25):** Kod ✅ · Ürün ✅ (11-16'da taze veritabanıyla 101 kaynaktan brifinge uçtan uca; bu turda kod
 değişmedi) · Ön yüz ✅ (vitrin: siniyor) · Belge ✅ · Kapı ✅ · Dış: operasyonel kapılar (34 olay insan incelemesi, 7 günlük temiz
@@ -26,6 +26,14 @@ toplandı, 336 olaya kümelendi, 28 olaydan 178 iddia çıkarıldı ve kanıta b
 - **LLM:** `nvidia/nemotron-3-ultra-550b-a55b`, projenin kıyaslama betikleriyle seçildi
   (çıkarım 10/10, alıntı sadakati %100; taslak grounding 7/8). Önceki modeller NIM'den kalktı.
 
+## 2027-01-01 arayüz
+
+- **Arayüz baştan yapıldı:** gündem masası (ortada liste, sağda haberin kanıtı, altta günün özeti); bütün sayfalar,
+  uçlar ve kısayollar duruyor. Yeni ekranlar: kaynak bakımı, olay bölme, birleştirme ve bölmeyi geri alma. Kararlar: `design/decisions.md`.
+- **İddia seyri** olay sayfasında görünüyor; kayıtlı kanıt zamanlarından yeniden hesaplanıyor (`evidence/history.py`).
+- **Ölçüm:** 2.936 test geçti, 1 atlandı; ruff, mypy (225 dosya), mimari kural ve pip-audit temiz. 40 ekran görünümünde
+  erişilebilirlik taraması 0 bulgu, 42 tarayıcı davranış kontrolü geçti.
+
 ## 2026-12-31 denetimi
 
 Bulgu listesi ve kararlar: `docs/denetim-2026-12-30.md` (101 madde).
@@ -43,7 +51,6 @@ Bulgu listesi ve kararlar: `docs/denetim-2026-12-30.md` (101 madde).
 - `gazetepencere` ve `politico-eu` 403, `sbb` zaman aşımı veriyor; `un-news` robots.txt ile kapalı.
 - TBMM kanun teklifi formu boş dönüyor; yalnız tutanaklar toplanıyor.
 - X gönderi kartları çekilmiyor: `publish.twitter.com` robots.txt `/oembed` ucunu yasaklıyor.
-- Telefonda taslak ekranının gezinti izi üst çubuktan taşıyor (görsel yön seçimiyle birlikte ele alınacak).
 
 ## 2026-11-16
 
@@ -96,7 +103,7 @@ Bulgu listesi ve kararlar: `docs/denetim-2026-12-30.md` (101 madde).
   (gerçek tarayıcı dahil); kumanda odasının "Olmayanlar" paneli bunu doğru gösteriyor.
 - **NIM ücretsiz katmanı yavaş ve değişken:** iddia çıkarımı ~2 dk/olay. Modeller haber vermeden
   emekliye ayrılıyor; `scripts/llm_benchmark.py` ayda bir yeniden koşulmalı.
-- **Operasyonel kapılar** (`yol-haritasi.md`: 34 olay incelemesi, 7 günlük temiz pencere, diversity
+- **Operasyonel kapılar** (`docs/arsiv/planlar-2026-08/yol-haritasi.md`: 34 olay incelemesi, 7 günlük temiz pencere, diversity
   oranı) kod değil süre ve insan incelemesi ister; açık.
 
 ## Yerel çalıştırma notu

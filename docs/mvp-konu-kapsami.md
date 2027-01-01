@@ -4,7 +4,7 @@
 
 > Bu belge MVP dikeyinin **konu sınırını** normatif olarak tanımlar. Sınır
 > dışında kalan bir olay sisteme girmez, Golden Set'e etiketlenmez, feed'de
-> görünmez. Sınırı genişletmek `BACKLOG.md` üzerinden ve faz kapısıyla olur.
+> görünmez. Sınırı genişletmek `docs/BACKLOG.md` üzerinden ve faz kapısıyla olur.
 
 **Makine-okunur karşılığı:** `eval/golden_set_tools.py` → `VALID_TOPICS`.
 Bu listedeki 10 slug dışında bir `topic` değeri Golden Set doğrulayıcısı
@@ -279,5 +279,5 @@ tablolara URL ve tarih ile işlenir. Aynı kayıtlar Golden Set'in
 | TBMM'de ekonomi yasası görüşmesi | Yasama süreci; ayrı dikey | B-09 |
 
 > **Sert sınır:** Bu listeye "makro ekonomi sayılır" gerekçesiyle 11. konu
-> eklenemez. Konu sayısını artırmak `BACKLOG.md` B-08 üzerinden ve G4
+> eklenemez. Konu sayısını artırmak `docs/BACKLOG.md` B-08 üzerinden ve G4
 > sonrası olur.

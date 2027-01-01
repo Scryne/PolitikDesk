@@ -120,3 +120,13 @@ def test_event_tone_never_overstates() -> None:
 
 def test_history_owns_no_rule_of_its_own() -> None:
     assert history.compute_status is rules.compute_status
+
+
+def test_olay_sayfasi_durumun_seyrini_yazar() -> None:
+    from politikdesk.web.event import _status_path
+
+    changed = _history([_ev(1, 1), _ev(2, 2)])
+    row = _status_path(changed)
+    assert "Durumun seyri" in row and " → " in row
+    assert _status_path(_history([_ev(1, 1)])) == ""
+    assert _status_path(None) == ""

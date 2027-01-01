@@ -15,6 +15,7 @@ import redis
 
 from politikdesk.config import get_settings
 from politikdesk.db import connection, fetch_one
+from scripts._rapor import REPORT_DIR
 
 BASE_URL = "http://127.0.0.1:8000"
 
@@ -151,6 +152,7 @@ def run_progressive_capacity_benchmark() -> dict[str, Any]:
 
 if __name__ == "__main__":
     out = run_progressive_capacity_benchmark()
-    with open("CAPACITY_BENCHMARK_RAW.json", "w", encoding="utf-8") as f:
-        json.dump(out, f, indent=2, default=str)
-    print("Benchmark complete. Saved to CAPACITY_BENCHMARK_RAW.json")
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    target = REPORT_DIR / f"kapasite-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json"
+    target.write_text(json.dumps(out, indent=2, default=str), encoding="utf-8")
+    print(f"Ölçüm bitti: {target}")

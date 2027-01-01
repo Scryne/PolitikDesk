@@ -44,6 +44,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from politikdesk.editorial.generator import ANGLES, TYPE_LABELS
 from politikdesk.editorial.service import can_generate
 from politikdesk.evidence.explain import KIND_LABELS, explain, explain_event_status
+from politikdesk.evidence.history import UNKNOWN_LABELS, ClaimHistory, load_histories
+from politikdesk.observability import get_logger
 from politikdesk.users import current_user_id
 from politikdesk.web import repository
 from politikdesk.web.ui import (
@@ -69,9 +71,10 @@ from politikdesk.web.ui import (
     timeline,
 )
 from politikdesk.web.ui import format as fmt
-from politikdesk.web.ui.components import relation_label
+from politikdesk.web.ui.components import STATUS_LABELS, relation_label
 from politikdesk.web.ui.format import shorten
 
+log = get_logger(__name__)
 router = APIRouter(tags=["web"])
 
 # "Ne biliyoruz" sütununa girecek durumlar. Diğerleri "ne bilmiyoruz"
@@ -112,8 +115,26 @@ def _tldr(claims: list[dict[str, Any]]) -> str:
     )
 
 
+def _status_path(history: ClaimHistory | None) -> str:
+    """İddianın durumu ne zaman değişti. Durumu hiç değişmeyen iddiada satır yoktur."""
+    if history is None:
+        return ""
+    if history.unknown:
+        # Yalnız kanıtı olan iddiada bir seyir beklenir; neden gösterilmediği söylenir.
+        return f'<p class="subtle fine">Durum geçmişi bilinmiyor: {esc(UNKNOWN_LABELS[history.unknown])}.</p>'
+    steps = [s for i, s in enumerate(history.spans) if not i or s.status != history.spans[i - 1].status]
+    if len(steps) < 2:
+        return ""
+    path = " → ".join(
+        f'<time title="{esc(fmt.precise(s.start))}">{esc(fmt.date_time(s.start))}</time> '
+        f"{esc(STATUS_LABELS[s.status])}"
+        for s in steps
+    )
+    return f'<p class="subtle fine">Durumun seyri: {path}</p>'
+
+
 def _claim_row(claim: dict[str, Any]) -> str:
-    """Tek iddia — SIGNATURE: sol kenarda kanıt cetveli.
+    """Tek iddia: kanıt işareti, metin, durumun seyri.
 
     İddia metninin kontrastı da kanıt gücüyle düşer (`ui/css.py`); teyitli
     iddia tam mürekkeple, doğrulanmamış iddia soluk yazılır.
@@ -125,7 +146,7 @@ def _claim_row(claim: dict[str, Any]) -> str:
         f'font-size:var(--text-xs)">{status_badge(claim["evidence_status"])}'
         f"<span>· {esc(TYPE_LABELS.get(claim['claim_type'], claim['claim_type']))}</span>"
         f"<span>· {esc(fmt.plural_count(int(claim['evidence_count'] or 0), 'kanıt bağı'))}"
-        f"</span></div>"
+        f"</span></div>{_status_path(claim.get('history'))}"
     )
     return ruled(claim["evidence_status"], body, cls="stack-sm")
 
@@ -185,7 +206,7 @@ def _why_panel(claim: dict[str, Any]) -> str:
 <p class="subtle" style="margin:12px 0 0;font-size:var(--text-xs)">
   Kural motoru <span class="mono">{esc(detail["engine_version"] or "—")}</span> ·
   hesaplandı {esc(fmt.precise(detail["computed_at"]) if detail["computed_at"] else "—")} ·
-  <b>bu durum bir LLM çıktısı DEĞİLDİR</b> (Spec §8.1).</p>"""
+  <b>bu durumu yapay zekâ yazmaz, kural hesaplar.</b></p>"""
     return panel(summary, body)
 
 
@@ -717,6 +738,14 @@ def event_page(event_id: int) -> str | Response:
             else f"Olay yok: {event_id}"
         )
         raise HTTPException(status_code=404, detail=detail)
+
+    try:
+        histories = {h.claim_id: h for h in load_histories([event_id])[event_id]}
+    except Exception as exc:  # noqa: BLE001 — seyir ek bilgidir, sayfa düşmez
+        log.warning("claim_history_failed", event_id=event_id, error=str(exc))
+        histories = {}
+    for claim in data["claims"]:
+        claim["history"] = histories.get(claim["id"])
 
     event = data["event"]
     review = (

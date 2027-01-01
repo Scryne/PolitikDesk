@@ -54,7 +54,7 @@ kaynaktan ingestion engelli.
 | F0-01 | Spec D1–D15 itirazları | ✅ | `docs/karar-itirazlari.md` — 7 itiraz, 2'si engelleyici |
 | F0-02 | spec-freeze | ✅ | **Spec v3.1 donduruldu** — 4 itiraz kapatıldı, §0'a değişiklik bloğu ve §17'ye sürüm geçmişi eklendi |
 | F0-03 | MVP konu sınırı | ✅ | `docs/mvp-konu-kapsami.md` — 10 konu; kodda `topics.py` ile zorlanıyor |
-| F0-19 | Backlog | ✅ | `BACKLOG.md` |
+| F0-19 | Backlog | ✅ | `docs/BACKLOG.md` |
 | ~~F0-04~~ | ~~12 kullanıcı görüşmesi~~ | ⛔ | Kapsam dışı |
 | ~~F0-05~~ | ~~Görüşme kılavuzu~~ | ⛔ | Kapsam dışı |
 | F0-06 | X API fiyatlandırması | ✅ | MVP'de 0 $ (D7); Faz 5 senaryosu geçersiz (kişisel araç) |
@@ -93,7 +93,7 @@ karar ağacının "lisans zorunlu, bütçe dışı → kaynak düşer" dalı iş
 
 **Sonuç:** 8 yerine **7 kaynak**. Uluslararası çapraz teyit rolü boşta.
 Etkisi Faz 2'de `evidence_status` dağılımıyla ölçülmeli
-(`docs/karar-itirazlari.md` İtiraz-2, `BACKLOG.md` B-37).
+(`docs/karar-itirazlari.md` İtiraz-2, `docs/BACKLOG.md` B-37).
 
 ---
 

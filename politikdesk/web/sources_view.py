@@ -119,7 +119,7 @@ _JS = """
           method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({url: url, force: force})
         });
-        var d = await r.json();
+        var d = await r.json().catch(function(){ return {}; });
         btn.disabled = false;
         if (r.ok) {
           note.textContent = '“' + d.title + '” eklendi. Bir sonraki kümeleme turunda bir olaya bağlanır.' +
@@ -138,7 +138,8 @@ _JS = """
           return;
         }
         note.textContent = detail.message ||
-          (r.status === 422 ? 'Geçerli bir adres yaz; https:// ile başlamalı.' : String(d.detail || 'Eklenemedi.'));
+          (r.status === 422 ? 'Geçerli bir adres yaz; https:// ile başlamalı.'
+            : String(d.detail || 'Bağlantı eklenemedi, sunucu hata verdi. Biraz sonra tekrar dene.'));
       } catch (err) {
         btn.disabled = false;
         note.textContent = 'Sunucuya ulaşılamadı. Bağlantını kontrol et.';

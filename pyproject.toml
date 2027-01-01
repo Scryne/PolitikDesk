@@ -46,7 +46,7 @@ dev = [
     "fonttools>=4.55",
     "brotli>=1.1",
     # Arayuz denetimi (scripts/ui_check.py). Yatay tasma ve konsol hatasi
-    # ekran goruntusunde GORUNMEZ; olculmesi gerekir (DESIGN.md Bolum 14).
+    # ekran goruntusunde GORUNMEZ; olculmesi gerekir.
     "playwright>=1.49",
 ]
 # Opsiyonel Anthropic SDK (NVIDIA NIM/openai_compat varsayılandır)

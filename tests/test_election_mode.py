@@ -199,7 +199,7 @@ def test_banner_is_empty_when_off(election_off) -> None:  # noqa: ANN001
 def test_banner_is_visible_when_on(election_on) -> None:  # noqa: ANN001
     """Spec §12.6 madde 5."""
     banner = election_mode.banner()
-    assert "ELECTION MODE" in banner
+    assert "Seçim modu açık" in banner
     assert "12.6" in banner
 
 
@@ -207,10 +207,10 @@ def test_shell_renders_the_banner(monkeypatch) -> None:  # noqa: ANN001
     from politikdesk.web.ui import page
 
     monkeypatch.setenv(election_mode.ENV_VAR, "true")
-    assert "ELECTION MODE" in page("Test", "<p>govde</p>")
+    assert "Seçim modu açık" in page("Test", "<p>govde</p>")
 
     monkeypatch.delenv(election_mode.ENV_VAR, raising=False)
-    assert "ELECTION MODE" not in page("Test", "<p>govde</p>")
+    assert "Seçim modu açık" not in page("Test", "<p>govde</p>")
 
 
 # ===================================================== yarı-otomasyon

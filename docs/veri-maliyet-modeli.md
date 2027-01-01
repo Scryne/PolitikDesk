@@ -53,7 +53,7 @@ Bu bir model hatası değil, ürünün gerçek ekonomisidir: ingestion, embeddin
 kümeleme ve özetleme maliyeti **kullanıcı sayısından bağımsızdır**. 8
 kullanıcıya bölününce kişi başına 8,84 $ yalnızca sabit taraftan gelir.
 
-**Önerilen düzeltme** *(`docs/karar-itirazlari.md` İtiraz-1, `BACKLOG.md` B-35)*:
+**Önerilen düzeltme** *(`docs/karar-itirazlari.md` İtiraz-1, `docs/BACKLOG.md` B-35)*:
 
 Kapı koşulu ikiye ayrılsın:
 
@@ -170,7 +170,7 @@ alanına işle, modeli yeniden koş.
 
 **MVP kararına etkisi: yok.** API zaten kullanılmıyor (Spec §9.4:
 "MVP kararı bu rakamlardan bağımsız olarak geçerlidir"). Bu rakamlar
-yalnızca `BACKLOG.md` B-17/B-18'in (yarı-otomasyon, X API okuma) giriş
+yalnızca `docs/BACKLOG.md` B-17/B-18'in (yarı-otomasyon, X API okuma) giriş
 koşulunu değerlendirmek için gerekir.
 
 ---

@@ -153,6 +153,8 @@ function detailError(id) {
 }
 async function loadDetail(id, fresh) {
   detailWanted = id;
+  // Yarım kalan önceki isteğin "yükleniyor" hâli yeni seçimin üstünde kalmasın.
+  detailBox.removeAttribute('aria-busy');
   if (!fresh && shownId() === id) return;
   var html = fresh ? null : detailCache.get(id);
   if (!html) {
@@ -300,7 +302,9 @@ window.pdQuickDraft = async function(eventId, angle, btn) {
       return;
     }
     detailCache.delete(String(eventId));
-    drawDraft(box, eventId, angle, data.draft_id, data.body || '');
+    // Beklerken liste yenilendiyse panel yeniden çizilmiştir; sonuç eldeki kutuya yazılır.
+    box = document.getElementById('tweet-box-' + eventId);
+    if (box) drawDraft(box, eventId, angle, data.draft_id, data.body || '');
     window.pdToast('Tweet hazır.');
   } catch (e) {
     buttons.forEach(function(b){ b.disabled = false; });

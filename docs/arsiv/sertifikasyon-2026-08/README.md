@@ -17,16 +17,10 @@ adıyla anıyor:
 
 Bu klasör o kuralın uygulanmasıdır: geçmiş korunur, kök temizlenir.
 
-## Kökte ne kaldı (16 dosya)
+## Diğer belgeler nerede
 
-Referans ve işletim dokümanları — üretilen rapor değil, kullanılan belge:
-
-`README.md` · `CLAUDE.md` · `DESIGN.md` · `DURUM.md` · `BACKLOG.md` ·
-`PRODUCTION_RUNBOOK.md` · `PRODUCTION_SLO.md` · `CAPACITY_LIMITS.md` ·
-`PolitikDesk_Master_Spec_v3.md` · `PolitikDesk-Ultimate-Production-Roadmap.md` ·
-`POLITIKDESK-FAZ-FAZ-YOL-HARITASI.md` · `PolitikDesk_Yol_Haritasi_v1.md` ·
-`PolitikDesk-Gorev-Listesi.md` · `yol-haritasi.md` · `yol-haritasi-g4-kapanisi.md` ·
-`walkthrough.md`
+Ağustos planları ve kapasite kaydı 2027-01-01'de `docs/arsiv/planlar-2026-08/` altına, ürün şartnamesi ve backlog
+`docs/` altına, işletim kılavuzu ve hizmet hedefleri `docs/runbooks/` altına taşındı.
 
 ## Nasıl okunmalı (2026-12-31 notu)
 
